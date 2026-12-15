@@ -1,0 +1,89 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Detalle de Inscripción - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+{% if inscripcion %}
+<div class="row">
+    <div class="col-md-8">
+        <h1>Inscripción {{ inscripcion.numero_inscripcion|default:"Sin código" }}</h1>
+        <div class="card mt-4">
+            <div class="card-body">
+                <h5 class="card-title">Información de la Inscripción</h5>
+                <p>
+                    <strong>Estado:</strong>
+                    {% if inscripcion.estado == 'CONFIRMADA' %}
+                        <span class="badge bg-success">{{ inscripcion.get_estado_display }}</span>
+                    {% elif inscripcion.estado == 'PENDIENTE' %}
+                        <span class="badge bg-warning text-dark">{{ inscripcion.get_estado_display }}</span>
+                    {% else %}
+                        <span class="badge bg-secondary">{{ inscripcion.get_estado_display }}</span>
+                    {% endif %}
+                </p>
+                <p>
+                    <strong>Evento:</strong>
+                    <a href="{% url 'eventos:detalle_evento' inscripcion.evento.pk %}">{{ inscripcion.evento.nombre }}</a>
+                    ({{ inscripcion.evento.deporte.nombre }})
+                </p>
+                <p><strong>Fecha del Evento:</strong> {{ inscripcion.evento.fecha|date:"d/m/Y H:i" }}</p>
+                <p>
+                    <strong>Participante:</strong>
+                    <a href="{% url 'eventos:detalle_participante' inscripcion.participante.pk %}">
+                        {{ inscripcion.participante.nombre_completo }}
+                    </a>
+                    ({{ inscripcion.participante.email }})
+                </p>
+                <p><strong>Fecha de Inscripción:</strong> {{ inscripcion.fecha_inscripcion|date:"d/m/Y H:i" }}</p>
+                <p><strong>Observaciones:</strong> {{ inscripcion.observaciones|default:"Sin observaciones" }}</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Acciones</h5>
+                {% if not inscripcion.evento.es_pasado %}
+                    {% if inscripcion.estado != 'CONFIRMADA' %}
+                    <form method="post" action="{% url 'eventos:cambiar_estado_inscripcion' inscripcion.pk %}" class="mb-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="estado" value="CONFIRMADA">
+                        <input type="hidden" name="next" value="{{ request.path }}">
+                        <button type="submit" class="btn btn-success w-100">Confirmar Inscripción</button>
+                    </form>
+                    {% endif %}
+                    {% if inscripcion.estado != 'PENDIENTE' %}
+                    <form method="post" action="{% url 'eventos:cambiar_estado_inscripcion' inscripcion.pk %}" class="mb-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="estado" value="PENDIENTE">
+                        <input type="hidden" name="next" value="{{ request.path }}">
+                        <button type="submit" class="btn btn-outline-warning w-100">Marcar como Pendiente</button>
+                    </form>
+                    {% endif %}
+                    {% if inscripcion.estado != 'CANCELADA' %}
+                    <form method="post" action="{% url 'eventos:cambiar_estado_inscripcion' inscripcion.pk %}" class="mb-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="estado" value="CANCELADA">
+                        <input type="hidden" name="next" value="{{ request.path }}">
+                        <button type="submit" class="btn btn-outline-secondary w-100">Cancelar Inscripción</button>
+                    </form>
+                    {% endif %}
+                    <a href="{% url 'eventos:editar_inscripcion' inscripcion.pk %}" class="btn btn-warning w-100 mb-2">Editar</a>
+                    <a href="{% url 'eventos:eliminar_inscripcion' inscripcion.pk %}" class="btn btn-danger w-100 mb-2">Desinscribir</a>
+                {% else %}
+                    <div class="alert alert-secondary mb-3">
+                        Evento pasado: solo lectura.
+                    </div>
+                {% endif %}
+                <a href="{% url 'eventos:detalle_evento' inscripcion.evento.pk %}" class="btn btn-outline-primary w-100 mb-2">Ir al Evento</a>
+                <a href="{% url 'eventos:lista_inscripciones' %}" class="btn btn-secondary w-100">Volver a Inscripciones</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="alert alert-warning">
+    Inscripción no encontrada.
+</div>
+{% endif %}
+{% endblock %}

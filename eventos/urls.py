@@ -27,5 +27,19 @@ urlpatterns = [
     path('eventos/<int:pk>/', views.EventoDetailView.as_view(), name='detalle_evento'),
     path('eventos/<int:pk>/editar/', views.EventoUpdateView.as_view(), name='editar_evento'),
     path('eventos/<int:pk>/eliminar/', views.EventoDeleteView.as_view(), name='eliminar_evento'),
+    path('eventos/<int:pk>/inscribir/', views.evento_inscribir_participante, name='inscribir_en_evento'),
+    path(
+        'eventos/<int:pk>/desinscribir/<int:participante_id>/',
+        views.evento_desinscribir_participante,
+        name='desinscribir_de_evento',
+    ),
+
+    # Inscripciones
+    path('inscripciones/', views.InscripcionListView.as_view(), name='lista_inscripciones'),
+    path('inscripciones/crear/', views.InscripcionCreateView.as_view(), name='crear_inscripcion'),
+    path('inscripciones/<int:pk>/', views.InscripcionDetailView.as_view(), name='detalle_inscripcion'),
+    path('inscripciones/<int:pk>/editar/', views.InscripcionUpdateView.as_view(), name='editar_inscripcion'),
+    path('inscripciones/<int:pk>/eliminar/', views.InscripcionDeleteView.as_view(), name='eliminar_inscripcion'),
+    path('inscripciones/<int:pk>/estado/', views.inscripcion_cambiar_estado, name='cambiar_estado_inscripcion'),
 ]
 

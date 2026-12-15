@@ -37,6 +37,13 @@
                 {% endif %}
             </div>
             <div class="mb-3">
+                <label for="{{ form.cupo_maximo.id_for_label }}" class="form-label">{{ form.cupo_maximo.label }}</label>
+                {{ form.cupo_maximo }}
+                {% if form.cupo_maximo.errors %}
+                    <div class="text-danger">{{ form.cupo_maximo.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="mb-3">
                 <label for="{{ form.descripcion.id_for_label }}" class="form-label">{{ form.descripcion.label }}</label>
                 {{ form.descripcion }}
                 {% if form.descripcion.errors %}

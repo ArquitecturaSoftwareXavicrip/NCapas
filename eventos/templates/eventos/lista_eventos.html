@@ -18,7 +18,7 @@
                 <th>Deporte</th>
                 <th>Fecha</th>
                 <th>Lugar</th>
-                <th>Participantes</th>
+                <th>Inscritos / Cupo</th>
                 <th>Acciones</th>
             </tr>
         </thead>
@@ -30,7 +30,16 @@
                 <td>{{ evento.deporte.nombre }}</td>
                 <td>{{ evento.fecha|date:"d/m/Y H:i" }}</td>
                 <td>{{ evento.lugar }}</td>
-                <td>{{ evento.participantes.count }}</td>
+                <td>
+                    {% if evento.cupo_maximo %}
+                        {{ evento.inscritos_activos }} / {{ evento.cupo_maximo }}
+                        {% if evento.esta_lleno %}
+                            <span class="badge bg-danger ms-1">Cupo lleno</span>
+                        {% endif %}
+                    {% else %}
+                        {{ evento.inscritos_activos }} / Sin límite
+                    {% endif %}
+                </td>
                 <td>
                     <a href="{% url 'eventos:detalle_evento' evento.pk %}" class="btn btn-sm btn-info">Ver</a>
                     <a href="{% url 'eventos:editar_evento' evento.pk %}" class="btn btn-sm btn-warning">Editar</a>
