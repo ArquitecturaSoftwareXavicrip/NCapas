@@ -3,12 +3,14 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-from .models import Evento, EventoParticipante, Sede, CategoriaEvento
+from .models import Evento, EventoParticipante, Sede, CategoriaEvento, Equipo
 from .repositories import (
     InscripcionRepository,
     EventoRepository,
     SedeRepository,
     CategoriaEventoRepository,
+    ParticipanteRepository,
+    EquipoRepository,
 )
 from .services import (
     DeporteService,
@@ -17,6 +19,7 @@ from .services import (
     InscripcionService,
     SedeService,
     CategoriaEventoService,
+    EquipoService,
 )
 
 
@@ -1152,3 +1155,311 @@ class CategoriaEventoViewsTest(BaseDatosTestMixin, TestCase):
         )
         self.assertEqual(resp_del_ok.status_code, 200)
         self.assertIsNone(CategoriaEventoService.obtener_por_id(cat_libre.id))
+
+
+class EquipoRepositoryTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias para EquipoRepository y extensiones en Participante/InscripcionRepository."""
+
+    def test_crud_filtros_conteos_y_propiedades(self):
+        deporte_otro = DeporteService.crear(nombre='Ciclismo', descripcion='Ruta')
+        e1 = EquipoRepository.create(
+            nombre='Club Los Cóndores',
+            sigla='LDC',
+            deporte_id=self.deporte.id,
+            ciudad='Quito',
+            entrenador='Carlos Ruiz',
+            activo=True,
+        )
+        e2 = EquipoRepository.create(
+            nombre='Team Costa',
+            deporte_id=deporte_otro.id,
+            ciudad='Guayaquil',
+            activo=False,
+        )
+
+        self.assertIsInstance(e1, Equipo)
+        self.assertEqual(EquipoRepository.get_all().count(), 2)
+        self.assertEqual(EquipoRepository.get_activos().count(), 1)
+        self.assertEqual(EquipoRepository.get_activos_por_deporte(self.deporte.id).count(), 1)
+        self.assertEqual(EquipoRepository.get_by_deporte(deporte_otro.id).count(), 1)
+        self.assertEqual(EquipoRepository.count_activos(), 1)
+        self.assertIsNotNone(EquipoRepository.get_by_nombre_ci('club los cóndores'))
+        self.assertIsNone(EquipoRepository.get_by_nombre_ci('club los cóndores', exclude_id=e1.id))
+        self.assertEqual(
+            EquipoRepository.get_filtrados(deporte_id=self.deporte.id, ciudad='qui', activo=True).count(),
+            1,
+        )
+
+        ParticipanteRepository.update(self.p1, equipo_id=e1.id, actualizar_equipo=True)
+        InscripcionRepository.create(
+            evento_id=self.evento_sin_limite.id,
+            participante_id=self.p1.id,
+            equipo_id=e1.id,
+        )
+
+        self.assertEqual(ParticipanteRepository.get_by_equipo(e1.id).count(), 1)
+        self.assertEqual(InscripcionRepository.get_by_equipo(e1.id).count(), 1)
+        e1_ref = EquipoRepository.get_by_id(e1.id)
+        self.assertEqual(e1_ref.total_miembros, 1)
+        self.assertEqual(e1_ref.total_inscripciones, 1)
+
+        EquipoRepository.update(e2, activo=True, sigla='TCO', actualizar_sigla=True)
+        self.assertEqual(EquipoRepository.get_by_id(e2.id).sigla, 'TCO')
+        self.assertTrue(EquipoRepository.delete(e2.id))
+        self.assertFalse(EquipoRepository.delete(e2.id))
+
+
+class EquipoServiceTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias de reglas de negocio para Equipo, Deporte, Participante e InscripcionService."""
+
+    def setUp(self):
+        super().setUp()
+        self.deporte_futbol = DeporteService.crear(nombre='Fútbol', descripcion='Balompié')
+        self.equipo_activo = EquipoService.crear(
+            nombre='  Club Cóndores  ',
+            deporte_id=self.deporte.id,
+            ciudad='  Quito  ',
+            sigla='  ldc ',
+            entrenador='Profe Pérez',
+            activo=True,
+        )
+        self.equipo_inactivo = EquipoService.crear(
+            nombre='Club Inactivo',
+            deporte_id=self.deporte.id,
+            ciudad='Cuenca',
+            activo=False,
+        )
+        self.equipo_futbol = EquipoService.crear(
+            nombre='Atlético Quito',
+            deporte_id=self.deporte_futbol.id,
+            ciudad='Quito',
+            sigla='AQ',
+            activo=True,
+        )
+
+    def test_creacion_unicidad_cambio_deporte_y_proteccion_borrado(self):
+        self.assertEqual(self.equipo_activo.nombre, 'Club Cóndores')
+        self.assertEqual(self.equipo_activo.sigla, 'LDC')
+
+        # Nombre duplicado insensible a mayúsculas falla
+        with self.assertRaises(ValidationError):
+            EquipoService.crear(
+                nombre='club cóndores',
+                deporte_id=self.deporte.id,
+                ciudad='Quito',
+            )
+        # Ciudad vacía falla
+        with self.assertRaises(ValidationError):
+            EquipoService.crear(
+                nombre='Nuevo Club',
+                deporte_id=self.deporte.id,
+                ciudad='   ',
+            )
+
+        # DeporteService.eliminar bloquea si tiene equipos asociados
+        with self.assertRaises(ValidationError):
+            DeporteService.eliminar(self.deporte_futbol.id)
+
+        # Inscribir con equipo_activo en evento de Atletismo impide luego cambiar deporte a Fútbol
+        InscripcionService.crear(
+            evento_id=self.evento_sin_limite.id,
+            participante_id=self.p1.id,
+            equipo_id=self.equipo_activo.id,
+        )
+        with self.assertRaises(ValidationError):
+            EquipoService.actualizar(
+                self.equipo_activo.id,
+                deporte_id=self.deporte_futbol.id,
+            )
+
+        # Equipo con inscripciones no puede eliminarse
+        with self.assertRaises(ValidationError):
+            EquipoService.eliminar(self.equipo_activo.id)
+
+        # Equipo sin miembros ni inscripciones sí se puede eliminar
+        self.assertTrue(EquipoService.eliminar(self.equipo_inactivo.id))
+
+    def test_afiliacion_participantes_y_representacion_en_inscripciones(self):
+        # Afiliar a equipo inactivo falla
+        with self.assertRaises(ValidationError):
+            ParticipanteService.crear(
+                'Mario',
+                'Salas',
+                'mario@example.com',
+                equipo_id=self.equipo_inactivo.id,
+            )
+        with self.assertRaises(ValidationError):
+            EquipoService.agregar_miembro(self.equipo_inactivo.id, self.p1.id)
+
+        # Agregar miembro a equipo activo y bloquear duplicado/conflicto con otro equipo
+        EquipoService.agregar_miembro(self.equipo_activo.id, self.p1.id)
+        with self.assertRaises(ValidationError):
+            EquipoService.agregar_miembro(self.equipo_activo.id, self.p1.id)
+        with self.assertRaises(ValidationError):
+            EquipoService.agregar_miembro(self.equipo_futbol.id, self.p1.id)
+
+        # Si equipo pasa a inactivo, participante puede editar teléfono conservando su equipo
+        EquipoService.actualizar(self.equipo_activo.id, activo=False)
+        p1_editado = ParticipanteService.actualizar(
+            self.p1.id,
+            telefono='0987654321',
+            equipo_id=self.equipo_activo.id,
+            actualizar_equipo=True,
+        )
+        self.assertEqual(p1_editado.equipo_id, self.equipo_activo.id)
+
+        # Remover miembro lo desvincula sin borrar participante y permite eliminar equipo si no tiene inscripciones
+        EquipoService.remover_miembro(self.equipo_activo.id, self.p1.id)
+        self.assertIsNone(ParticipanteService.obtener_por_id(self.p1.id).equipo_id)
+
+        # Reactivamos equipo_activo para probar inscripciones
+        EquipoService.actualizar(self.equipo_activo.id, activo=True)
+
+        # Inscripción con equipo de otro deporte o equipo inactivo falla
+        with self.assertRaises(ValidationError):
+            InscripcionService.crear(
+                evento_id=self.evento_sin_limite.id,
+                participante_id=self.p1.id,
+                equipo_id=self.equipo_futbol.id,
+            )
+        with self.assertRaises(ValidationError):
+            InscripcionService.crear(
+                evento_id=self.evento_sin_limite.id,
+                participante_id=self.p1.id,
+                equipo_id=self.equipo_inactivo.id,
+            )
+
+        # Inscripción válida con equipo del mismo deporte y activo
+        insc = InscripcionService.crear(
+            evento_id=self.evento_sin_limite.id,
+            participante_id=self.p1.id,
+            equipo_id=self.equipo_activo.id,
+        )
+        self.assertEqual(insc.equipo_id, self.equipo_activo.id)
+
+        # Si el equipo pasa a inactivo, editar observaciones de la inscripción conservando equipo está permitido
+        EquipoService.actualizar(self.equipo_activo.id, activo=False)
+        insc_act = InscripcionService.actualizar(
+            insc.id,
+            observaciones='Actualizada sin cambiar equipo',
+            actualizar_observaciones=True,
+            equipo_id=self.equipo_activo.id,
+            actualizar_equipo=True,
+        )
+        self.assertEqual(insc_act.observaciones, 'Actualizada sin cambiar equipo')
+
+
+class EquipoViewsTest(BaseDatosTestMixin, TestCase):
+    """Pruebas de integración HTTP (vistas + templates + rutas) para Equipos / Clubes."""
+
+    def test_flujo_completo_equipos_miembros_inscripcion_y_home(self):
+        cat = CategoriaEventoService.crear(
+            evento_id=self.evento_sin_limite.id,
+            nombre='Abierta General',
+        )
+
+        # Crear equipo por vista
+        resp_post = self.client.post(
+            reverse('eventos:crear_equipo'),
+            {
+                'nombre': 'Club Campeones',
+                'sigla': 'cc',
+                'deporte': self.deporte.id,
+                'ciudad': 'Guayaquil',
+                'entrenador': 'Luis Mora',
+                'activo': 'on',
+                'descripcion': 'Club de atletismo',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_post.status_code, 200)
+        self.assertContains(resp_post, 'Club Campeones')
+        equipo = EquipoRepository.get_by_nombre_ci('Club Campeones')
+        self.assertIsNotNone(equipo)
+        self.assertEqual(equipo.sigla, 'CC')
+
+        # Home muestra tarjeta Equipos Activos con conteo
+        resp_home = self.client.get(reverse('eventos:home'))
+        self.assertEqual(resp_home.status_code, 200)
+        self.assertContains(resp_home, 'Equipos Activos')
+        self.assertEqual(resp_home.context['total_equipos_activos'], 1)
+
+        # Filtros GET en listado de equipos
+        resp_list = self.client.get(
+            f"{reverse('eventos:lista_equipos')}?deporte={self.deporte.id}&ciudad=guaya&activo=1"
+        )
+        self.assertEqual(resp_list.status_code, 200)
+        self.assertContains(resp_list, 'Club Campeones')
+
+        # Afiliar miembro rápido desde detalle de equipo y verificar detalle/lista participantes
+        resp_add_m = self.client.post(
+            reverse('eventos:agregar_miembro_equipo', args=[equipo.id]),
+            {'participante': self.p1.id},
+            follow=True,
+        )
+        self.assertEqual(resp_add_m.status_code, 200)
+        self.assertContains(resp_add_m, self.p1.nombre_completo)
+
+        resp_lista_part = self.client.get(reverse('eventos:lista_participantes'))
+        self.assertEqual(resp_lista_part.status_code, 200)
+        self.assertContains(resp_lista_part, 'Club Campeones')
+
+        resp_det_part = self.client.get(reverse('eventos:detalle_participante', args=[self.p1.id]))
+        self.assertEqual(resp_det_part.status_code, 200)
+        self.assertContains(resp_det_part, 'Club Campeones')
+
+        # Inscripción rápida desde detalle de evento asociando categoría y equipo
+        resp_rapida = self.client.post(
+            reverse('eventos:inscribir_en_evento', args=[self.evento_sin_limite.id]),
+            {
+                'participante': self.p1.id,
+                'categoria': cat.id,
+                'equipo': equipo.id,
+                'numero_inscripcion': 'EQ-001',
+                'observaciones': 'Representando al club',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_rapida.status_code, 200)
+        self.assertContains(resp_rapida, 'Club Campeones')
+
+        inscripcion = InscripcionRepository.get_by_evento_y_participante(
+            self.evento_sin_limite.id,
+            self.p1.id,
+        )
+        self.assertEqual(inscripcion.equipo_id, equipo.id)
+
+        # Visibilidad en detalle_categoria, lista_inscripciones y detalle_inscripcion
+        for url in [
+            reverse('eventos:detalle_categoria', args=[cat.id]),
+            reverse('eventos:lista_inscripciones'),
+            reverse('eventos:detalle_inscripcion', args=[inscripcion.id]),
+        ]:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'Club Campeones')
+
+        # EquipoDeleteView.form_valid() bloquea si hay miembros o inscripciones
+        resp_del_block = self.client.post(
+            reverse('eventos:eliminar_equipo', args=[equipo.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_block.status_code, 200)
+        self.assertIsNotNone(EquipoService.obtener_por_id(equipo.id))
+
+        # Remover miembro por vista funciona
+        resp_rem = self.client.post(
+            reverse('eventos:remover_miembro_equipo', args=[equipo.id, self.p1.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_rem.status_code, 200)
+        self.assertIsNone(ParticipanteService.obtener_por_id(self.p1.id).equipo_id)
+
+        # Crear equipo libre y eliminarlo por vista funciona
+        equipo_libre = EquipoService.crear('Club Eliminable', self.deporte.id, 'Loja')
+        resp_del_ok = self.client.post(
+            reverse('eventos:eliminar_equipo', args=[equipo_libre.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_ok.status_code, 200)
+        self.assertIsNone(EquipoService.obtener_por_id(equipo_libre.id))

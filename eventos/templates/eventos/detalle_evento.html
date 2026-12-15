@@ -131,11 +131,17 @@
                             </label>
                             {{ form_inscripcion_rapida.participante }}
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label for="{{ form_inscripcion_rapida.categoria.id_for_label }}" class="form-label">
                                 {{ form_inscripcion_rapida.categoria.label }}
                             </label>
                             {{ form_inscripcion_rapida.categoria }}
+                        </div>
+                        <div class="col-md-2">
+                            <label for="{{ form_inscripcion_rapida.equipo.id_for_label }}" class="form-label">
+                                {{ form_inscripcion_rapida.equipo.label }}
+                            </label>
+                            {{ form_inscripcion_rapida.equipo }}
                         </div>
                         <div class="col-md-2">
                             <label for="{{ form_inscripcion_rapida.numero_inscripcion.id_for_label }}" class="form-label">
@@ -149,7 +155,7 @@
                             </label>
                             {{ form_inscripcion_rapida.observaciones }}
                         </div>
-                        <div class="col-md-2">
+                        <div class="col-md-1">
                             <button type="submit" class="btn btn-primary w-100">Inscribir</button>
                         </div>
                     </form>
@@ -166,6 +172,7 @@
                         <th>Número</th>
                         <th>Participante</th>
                         <th>Categoría</th>
+                        <th>Equipo</th>
                         <th>Email</th>
                         <th>Fecha Inscripción</th>
                         <th>Estado</th>
@@ -188,6 +195,15 @@
                                 </a>
                             {% else %}
                                 Sin categoría
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if inscripcion.equipo %}
+                                <a href="{% url 'eventos:detalle_equipo' inscripcion.equipo.pk %}">
+                                    {{ inscripcion.equipo.nombre }}
+                                </a>
+                            {% else %}
+                                Individual
                             {% endif %}
                         </td>
                         <td>{{ inscripcion.participante.email }}</td>

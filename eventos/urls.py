@@ -55,5 +55,22 @@ urlpatterns = [
     path('categorias/<int:pk>/', views.CategoriaEventoDetailView.as_view(), name='detalle_categoria'),
     path('categorias/<int:pk>/editar/', views.CategoriaEventoUpdateView.as_view(), name='editar_categoria'),
     path('categorias/<int:pk>/eliminar/', views.CategoriaEventoDeleteView.as_view(), name='eliminar_categoria'),
+
+    # Equipos / Clubes
+    path('equipos/', views.EquipoListView.as_view(), name='lista_equipos'),
+    path('equipos/crear/', views.EquipoCreateView.as_view(), name='crear_equipo'),
+    path('equipos/<int:pk>/', views.EquipoDetailView.as_view(), name='detalle_equipo'),
+    path('equipos/<int:pk>/editar/', views.EquipoUpdateView.as_view(), name='editar_equipo'),
+    path('equipos/<int:pk>/eliminar/', views.EquipoDeleteView.as_view(), name='eliminar_equipo'),
+    path(
+        'equipos/<int:pk>/miembros/agregar/',
+        views.equipo_agregar_miembro,
+        name='agregar_miembro_equipo',
+    ),
+    path(
+        'equipos/<int:pk>/miembros/<int:participante_id>/remover/',
+        views.equipo_remover_miembro,
+        name='remover_miembro_equipo',
+    ),
 ]
 

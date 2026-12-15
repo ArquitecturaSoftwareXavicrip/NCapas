@@ -18,12 +18,58 @@ class Deporte(models.Model):
         return self.nombre
 
 
+class Equipo(models.Model):
+    """Modelo para representar un equipo o club deportivo"""
+    nombre = models.CharField(max_length=150, unique=True, verbose_name="Nombre")
+    sigla = models.CharField(max_length=15, blank=True, null=True, verbose_name="Sigla")
+    deporte = models.ForeignKey(
+        Deporte,
+        on_delete=models.PROTECT,
+        related_name='equipos',
+        verbose_name="Deporte"
+    )
+    ciudad = models.CharField(max_length=100, verbose_name="Ciudad")
+    entrenador = models.CharField(
+        max_length=150,
+        blank=True,
+        null=True,
+        verbose_name="Entrenador / Representante"
+    )
+    activo = models.BooleanField(default=True, verbose_name="Activo")
+    descripcion = models.TextField(blank=True, null=True, verbose_name="Descripción")
+    fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
+
+    class Meta:
+        verbose_name = "Equipo"
+        verbose_name_plural = "Equipos"
+        ordering = ['nombre']
+
+    def __str__(self):
+        return f"{self.nombre} ({self.sigla})" if self.sigla else self.nombre
+
+    @property
+    def total_miembros(self) -> int:
+        return len(self.miembros.all())
+
+    @property
+    def total_inscripciones(self) -> int:
+        return len(self.inscripciones.all())
+
+
 class Participante(models.Model):
     """Modelo para representar un participante"""
     nombre = models.CharField(max_length=100, verbose_name="Nombre")
     apellido = models.CharField(max_length=100, verbose_name="Apellido")
     email = models.EmailField(unique=True, validators=[EmailValidator()], verbose_name="Email")
     telefono = models.CharField(max_length=20, blank=True, null=True, verbose_name="Teléfono")
+    equipo = models.ForeignKey(
+        Equipo,
+        on_delete=models.PROTECT,
+        related_name='miembros',
+        blank=True,
+        null=True,
+        verbose_name="Equipo / Club"
+    )
     fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
 
     class Meta:
@@ -262,6 +308,14 @@ class EventoParticipante(models.Model):
         blank=True,
         null=True,
         verbose_name="Categoría"
+    )
+    equipo = models.ForeignKey(
+        Equipo,
+        on_delete=models.PROTECT,
+        related_name='inscripciones',
+        blank=True,
+        null=True,
+        verbose_name="Equipo / Club"
     )
     fecha_inscripcion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Inscripción")
     numero_inscripcion = models.CharField(

@@ -1,0 +1,34 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Eliminar Equipo - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 mx-auto">
+        <div class="card">
+            <div class="card-body">
+                <h2 class="card-title">¿Está seguro de eliminar este equipo?</h2>
+                {% if equipo %}
+                <p class="card-text">
+                    <strong>Nombre:</strong> {{ equipo.nombre }}<br>
+                    <strong>Deporte:</strong> {{ equipo.deporte.nombre }}<br>
+                    <strong>Ciudad:</strong> {{ equipo.ciudad }}<br>
+                    <strong>Miembros afiliados:</strong> {{ equipo.total_miembros }}<br>
+                    <strong>Inscripciones asociadas:</strong> {{ equipo.total_inscripciones }}
+                </p>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                        <a href="{% url 'eventos:detalle_equipo' equipo.pk %}" class="btn btn-secondary">Cancelar</a>
+                        <button type="submit" class="btn btn-danger">Eliminar</button>
+                    </div>
+                </form>
+                {% else %}
+                <div class="alert alert-warning">Equipo no encontrado.</div>
+                <a href="{% url 'eventos:lista_equipos' %}" class="btn btn-secondary">Volver a Equipos</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

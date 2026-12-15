@@ -9,6 +9,7 @@ from .models import (
     EventoParticipante,
     Sede,
     CategoriaEvento,
+    Equipo,
 )
 
 
@@ -48,7 +49,7 @@ class ParticipanteForm(forms.ModelForm):
 
     class Meta:
         model = Participante
-        fields = ['nombre', 'apellido', 'email', 'telefono']
+        fields = ['nombre', 'apellido', 'email', 'telefono', 'equipo']
         widgets = {
             'nombre': forms.TextInput(attrs={
                 'class': 'form-control',
@@ -65,14 +66,29 @@ class ParticipanteForm(forms.ModelForm):
             'telefono': forms.TextInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Ingrese el teléfono (opcional)'
-            })
+            }),
+            'equipo': forms.Select(attrs={'class': 'form-select'}),
         }
         labels = {
             'nombre': 'Nombre',
             'apellido': 'Apellido',
             'email': 'Email',
-            'telefono': 'Teléfono'
+            'telefono': 'Teléfono',
+            'equipo': 'Equipo / Club (Opcional)',
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['equipo'].required = False
+        self.fields['equipo'].empty_label = 'Sin equipo'
+        if self.instance and self.instance.pk and self.instance.equipo_id:
+            self.fields['equipo'].queryset = Equipo.objects.filter(
+                Q(activo=True) | Q(pk=self.instance.equipo_id)
+            ).select_related('deporte').order_by('nombre')
+        else:
+            self.fields['equipo'].queryset = Equipo.objects.filter(
+                activo=True
+            ).select_related('deporte').order_by('nombre')
 
     def clean_nombre(self):
         nombre = self.cleaned_data.get('nombre')
@@ -281,6 +297,7 @@ class InscripcionForm(forms.ModelForm):
             'evento',
             'participante',
             'categoria',
+            'equipo',
             'numero_inscripcion',
             'estado',
             'observaciones',
@@ -289,6 +306,7 @@ class InscripcionForm(forms.ModelForm):
             'evento': forms.Select(attrs={'class': 'form-select'}),
             'participante': forms.Select(attrs={'class': 'form-select'}),
             'categoria': forms.Select(attrs={'class': 'form-select'}),
+            'equipo': forms.Select(attrs={'class': 'form-select'}),
             'numero_inscripcion': forms.TextInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Opcional (se genera automáticamente si se omite)'
@@ -304,6 +322,7 @@ class InscripcionForm(forms.ModelForm):
             'evento': 'Evento',
             'participante': 'Participante',
             'categoria': 'Categoría (Opcional)',
+            'equipo': 'Equipo / Club (Opcional)',
             'numero_inscripcion': 'Número de Inscripción',
             'estado': 'Estado',
             'observaciones': 'Observaciones',
@@ -313,12 +332,21 @@ class InscripcionForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['categoria'].required = False
         self.fields['categoria'].empty_label = 'Sin categoría'
+        self.fields['equipo'].required = False
+        self.fields['equipo'].empty_label = 'Sin equipo (Individual)'
         if self.instance and self.instance.pk:
             self.fields['evento'].queryset = Evento.objects.filter(pk=self.instance.evento_id).select_related('deporte')
             self.fields['participante'].queryset = Participante.objects.filter(pk=self.instance.participante_id)
             self.fields['categoria'].queryset = CategoriaEvento.objects.filter(
                 evento_id=self.instance.evento_id
             ).order_by('nombre')
+            if self.instance.equipo_id:
+                filtro_equipo = Q(activo=True) | Q(pk=self.instance.equipo_id)
+            else:
+                filtro_equipo = Q(activo=True)
+            self.fields['equipo'].queryset = Equipo.objects.filter(
+                deporte_id=self.instance.evento.deporte_id
+            ).filter(filtro_equipo).select_related('deporte').order_by('nombre')
             self.fields['evento'].disabled = True
             self.fields['participante'].disabled = True
             self.fields['estado'].choices = EventoParticipante.ESTADOS
@@ -330,6 +358,9 @@ class InscripcionForm(forms.ModelForm):
             self.fields['categoria'].queryset = CategoriaEvento.objects.filter(
                 evento__fecha__gte=timezone.now()
             ).select_related('evento').order_by('evento__fecha', 'nombre')
+            self.fields['equipo'].queryset = Equipo.objects.filter(
+                activo=True
+            ).select_related('deporte').order_by('nombre')
             self.fields['estado'].choices = [
                 (EventoParticipante.ESTADO_CONFIRMADA, 'Confirmada'),
                 (EventoParticipante.ESTADO_PENDIENTE, 'Pendiente'),
@@ -369,6 +400,13 @@ class InscripcionRapidaForm(forms.Form):
         widget=forms.Select(attrs={'class': 'form-select'}),
         label='Categoría',
     )
+    equipo = forms.ModelChoiceField(
+        queryset=Equipo.objects.none(),
+        required=False,
+        empty_label='Sin equipo (Individual)',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label='Equipo',
+    )
     numero_inscripcion = forms.CharField(
         max_length=50,
         required=False,
@@ -387,11 +425,16 @@ class InscripcionRapidaForm(forms.Form):
         label='Observaciones',
     )
 
-    def __init__(self, *args, evento_id=None, **kwargs):
+    def __init__(self, *args, evento_id=None, deporte_id=None, **kwargs):
         super().__init__(*args, **kwargs)
         if evento_id is not None:
             self.fields['categoria'].queryset = CategoriaEvento.objects.filter(
                 evento_id=evento_id
+            ).order_by('nombre')
+        if deporte_id is not None:
+            self.fields['equipo'].queryset = Equipo.objects.filter(
+                activo=True,
+                deporte_id=deporte_id,
             ).order_by('nombre')
         else:
             self.fields['categoria'].queryset = CategoriaEvento.objects.none()
@@ -514,4 +557,98 @@ class CategoriaEventoForm(forms.ModelForm):
                 "La edad máxima no puede ser menor que la edad mínima"
             )
         return cleaned_data
+
+
+class EquipoForm(forms.ModelForm):
+    """Formulario para crear y editar Equipos / Clubes"""
+
+    class Meta:
+        model = Equipo
+        fields = [
+            'nombre',
+            'sigla',
+            'deporte',
+            'ciudad',
+            'entrenador',
+            'activo',
+            'descripcion',
+        ]
+        widgets = {
+            'nombre': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Ej: Club Deportivo Los Cóndores'
+            }),
+            'sigla': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Ej: LDC (opcional)'
+            }),
+            'deporte': forms.Select(attrs={'class': 'form-select'}),
+            'ciudad': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Ej: Quito'
+            }),
+            'entrenador': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Nombre del entrenador o delegado (opcional)'
+            }),
+            'activo': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'descripcion': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Reseña o información adicional del equipo (opcional)'
+            }),
+        }
+        labels = {
+            'nombre': 'Nombre del Equipo / Club',
+            'sigla': 'Sigla',
+            'deporte': 'Deporte',
+            'ciudad': 'Ciudad',
+            'entrenador': 'Entrenador / Representante',
+            'activo': 'Equipo activo para afiliaciones e inscripciones',
+            'descripcion': 'Descripción',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['deporte'].queryset = Deporte.objects.all().order_by('nombre')
+
+    def validate_unique(self):
+        # La unicidad insensible a mayúsculas se valida en EquipoService.
+        pass
+
+    def clean_nombre(self):
+        nombre = (self.cleaned_data.get('nombre') or '').strip()
+        if not nombre:
+            raise ValidationError("El nombre del equipo no puede estar vacío")
+        return nombre
+
+    def clean_ciudad(self):
+        ciudad = (self.cleaned_data.get('ciudad') or '').strip()
+        if not ciudad:
+            raise ValidationError("La ciudad del equipo no puede estar vacía")
+        return ciudad
+
+    def clean_sigla(self):
+        sigla = (self.cleaned_data.get('sigla') or '').strip().upper()
+        if len(sigla) > 15:
+            raise ValidationError("La sigla del equipo no puede superar los 15 caracteres")
+        return sigla
+
+    def clean_entrenador(self):
+        entrenador = self.cleaned_data.get('entrenador')
+        return entrenador.strip() if entrenador is not None else entrenador
+
+    def clean_descripcion(self):
+        descripcion = self.cleaned_data.get('descripcion')
+        return descripcion.strip() if descripcion is not None else descripcion
+
+
+class EquipoMiembroForm(forms.Form):
+    """Formulario rápido para afiliar un participante libre a un equipo"""
+    participante = forms.ModelChoiceField(
+        queryset=Participante.objects.filter(equipo__isnull=True).order_by('apellido', 'nombre'),
+        empty_label='Seleccione un participante',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label='Participante',
+    )
 

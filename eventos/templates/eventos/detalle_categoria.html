@@ -63,6 +63,7 @@
                     <tr>
                         <th>Número</th>
                         <th>Participante</th>
+                        <th>Equipo</th>
                         <th>Email</th>
                         <th>Fecha Inscripción</th>
                         <th>Estado</th>
@@ -77,6 +78,15 @@
                             <a href="{% url 'eventos:detalle_participante' inscripcion.participante.pk %}">
                                 {{ inscripcion.participante.nombre_completo }}
                             </a>
+                        </td>
+                        <td>
+                            {% if inscripcion.equipo %}
+                                <a href="{% url 'eventos:detalle_equipo' inscripcion.equipo.pk %}">
+                                    {{ inscripcion.equipo.nombre }}
+                                </a>
+                            {% else %}
+                                Individual
+                            {% endif %}
                         </td>
                         <td>{{ inscripcion.participante.email }}</td>
                         <td>{{ inscripcion.fecha_inscripcion|date:"d/m/Y H:i" }}</td>
