@@ -17,6 +17,7 @@
                 <th>Nombre</th>
                 <th>Deporte</th>
                 <th>Fecha</th>
+                <th>Sede</th>
                 <th>Lugar</th>
                 <th>Inscritos / Cupo</th>
                 <th>Acciones</th>
@@ -29,6 +30,13 @@
                 <td><strong>{{ evento.nombre }}</strong></td>
                 <td>{{ evento.deporte.nombre }}</td>
                 <td>{{ evento.fecha|date:"d/m/Y H:i" }}</td>
+                <td>
+                    {% if evento.sede %}
+                        <a href="{% url 'eventos:detalle_sede' evento.sede.pk %}">{{ evento.sede.nombre }}</a>
+                    {% else %}
+                        -
+                    {% endif %}
+                </td>
                 <td>{{ evento.lugar }}</td>
                 <td>
                     {% if evento.cupo_maximo %}

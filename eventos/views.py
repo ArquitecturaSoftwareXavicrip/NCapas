@@ -5,9 +5,22 @@ from django.contrib import messages
 from django.urls import reverse_lazy
 from django.core.exceptions import ValidationError
 from django.utils.http import url_has_allowed_host_and_scheme
-from .models import Deporte, Evento, Participante, EventoParticipante
-from .forms import DeporteForm, EventoForm, ParticipanteForm, InscripcionForm, InscripcionRapidaForm
-from .services import DeporteService, EventoService, ParticipanteService, InscripcionService
+from .models import Deporte, Evento, Participante, EventoParticipante, Sede
+from .forms import (
+    DeporteForm,
+    EventoForm,
+    ParticipanteForm,
+    InscripcionForm,
+    InscripcionRapidaForm,
+    SedeForm,
+)
+from .services import (
+    DeporteService,
+    EventoService,
+    ParticipanteService,
+    InscripcionService,
+    SedeService,
+)
 
 
 def _mensaje_error(exc: ValidationError) -> str:
@@ -234,13 +247,15 @@ class EventoCreateView(CreateView):
         try:
             nombre = form.cleaned_data['nombre']
             deporte_id = form.cleaned_data['deporte'].id
+            sede_id = form.cleaned_data['sede'].id if form.cleaned_data.get('sede') else None
             fecha = form.cleaned_data['fecha']
-            lugar = form.cleaned_data['lugar']
+            lugar = form.cleaned_data.get('lugar')
             cupo_maximo = form.cleaned_data.get('cupo_maximo')
             descripcion = form.cleaned_data.get('descripcion', '')
             EventoService.crear(
                 nombre=nombre,
                 deporte_id=deporte_id,
+                sede_id=sede_id,
                 fecha=fecha,
                 lugar=lugar,
                 descripcion=descripcion,
@@ -289,6 +304,7 @@ class EventoUpdateView(UpdateView):
             evento_id = self.kwargs.get('pk')
             nombre = form.cleaned_data.get('nombre')
             deporte_id = form.cleaned_data.get('deporte').id if form.cleaned_data.get('deporte') else None
+            sede_id = form.cleaned_data['sede'].id if form.cleaned_data.get('sede') else None
             fecha = form.cleaned_data.get('fecha')
             lugar = form.cleaned_data.get('lugar')
             cupo_maximo = form.cleaned_data.get('cupo_maximo')
@@ -297,6 +313,8 @@ class EventoUpdateView(UpdateView):
                 evento_id,
                 nombre=nombre,
                 deporte_id=deporte_id,
+                sede_id=sede_id,
+                actualizar_sede=True,
                 fecha=fecha,
                 lugar=lugar,
                 descripcion=descripcion,
@@ -516,6 +534,139 @@ def evento_desinscribir_participante(request, pk, participante_id):
     return redirect('eventos:detalle_evento', pk=pk)
 
 
+# ==================== VISTAS PARA SEDES ====================
+
+def _parse_optional_bool(raw_value: str):
+    if raw_value == '1':
+        return True
+    if raw_value == '0':
+        return False
+    return None
+
+
+class SedeListView(ListView):
+    """Vista para listar y filtrar sedes deportivas"""
+    model = Sede
+    template_name = 'eventos/lista_sedes.html'
+    context_object_name = 'sedes'
+
+    def get_queryset(self):
+        ciudad = self.request.GET.get('ciudad', '').strip() or None
+        tipo = self.request.GET.get('tipo', '').strip() or None
+        disponible = _parse_optional_bool(self.request.GET.get('disponible', '').strip())
+        return SedeService.obtener_filtradas(ciudad=ciudad, tipo=tipo, disponible=disponible)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['tipos_filtro'] = Sede.TIPOS_ESCENARIO
+        context['filtro_ciudad'] = self.request.GET.get('ciudad', '')
+        context['filtro_tipo'] = self.request.GET.get('tipo', '')
+        context['filtro_disponible'] = self.request.GET.get('disponible', '')
+        return context
+
+
+class SedeCreateView(CreateView):
+    """Vista para crear una nueva sede"""
+    model = Sede
+    form_class = SedeForm
+    template_name = 'eventos/crear_sede.html'
+    success_url = reverse_lazy('eventos:lista_sedes')
+
+    def form_valid(self, form):
+        try:
+            sede = SedeService.crear(
+                nombre=form.cleaned_data['nombre'],
+                tipo=form.cleaned_data['tipo'],
+                ciudad=form.cleaned_data['ciudad'],
+                direccion=form.cleaned_data['direccion'],
+                capacidad=form.cleaned_data.get('capacidad'),
+                disponible=form.cleaned_data.get('disponible', True),
+                observaciones=form.cleaned_data.get('observaciones'),
+            )
+            messages.success(self.request, f'Sede "{sede.nombre}" creada exitosamente.')
+            return redirect(self.success_url)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class SedeDetailView(DetailView):
+    """Vista para ver detalles de una sede y sus eventos programados"""
+    model = Sede
+    template_name = 'eventos/detalle_sede.html'
+    context_object_name = 'sede'
+
+    def get_object(self):
+        sede = SedeService.obtener_por_id(self.kwargs.get('pk'))
+        if not sede:
+            messages.error(self.request, 'Sede no encontrada.')
+            return None
+        return sede
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.object:
+            context['eventos'] = EventoService.obtener_por_sede(self.object.id)
+        return context
+
+
+class SedeUpdateView(UpdateView):
+    """Vista para editar una sede existente"""
+    model = Sede
+    form_class = SedeForm
+    template_name = 'eventos/crear_sede.html'
+
+    def get_object(self):
+        sede = SedeService.obtener_por_id(self.kwargs.get('pk'))
+        if not sede:
+            messages.error(self.request, 'Sede no encontrada.')
+            return None
+        return sede
+
+    def form_valid(self, form):
+        try:
+            sede = SedeService.actualizar(
+                sede_id=self.kwargs.get('pk'),
+                nombre=form.cleaned_data.get('nombre'),
+                tipo=form.cleaned_data.get('tipo'),
+                ciudad=form.cleaned_data.get('ciudad'),
+                direccion=form.cleaned_data.get('direccion'),
+                capacidad=form.cleaned_data.get('capacidad'),
+                actualizar_capacidad=True,
+                disponible=form.cleaned_data.get('disponible'),
+                observaciones=form.cleaned_data.get('observaciones'),
+                actualizar_observaciones=True,
+            )
+            messages.success(self.request, 'Sede actualizada exitosamente.')
+            return redirect('eventos:detalle_sede', pk=sede.pk)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class SedeDeleteView(DeleteView):
+    """Vista para confirmar y eliminar una sede validando reglas en el servicio"""
+    model = Sede
+    template_name = 'eventos/eliminar_sede.html'
+    context_object_name = 'sede'
+
+    def get_object(self):
+        return SedeService.obtener_por_id(self.kwargs.get('pk'))
+
+    def form_valid(self, form):
+        sede = self.object
+        if not sede:
+            messages.error(self.request, 'Sede no encontrada.')
+            return redirect('eventos:lista_sedes')
+        try:
+            SedeService.eliminar(sede.pk)
+            messages.success(self.request, 'Sede eliminada exitosamente.')
+            return redirect('eventos:lista_sedes')
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return redirect('eventos:detalle_sede', pk=sede.pk)
+
+
 # ==================== VISTA PRINCIPAL ====================
 
 def home(request):
@@ -525,6 +676,7 @@ def home(request):
         'total_eventos': EventoService.obtener_todos().count(),
         'total_participantes': ParticipanteService.obtener_todos().count(),
         'total_inscripciones_activas': InscripcionService.contar_activas_totales(),
+        'total_sedes_disponibles': SedeService.contar_disponibles(),
         'eventos_futuros': EventoService.obtener_futuros()[:5],
     }
     return render(request, 'eventos/home.html', context)

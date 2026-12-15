@@ -11,6 +11,13 @@
             <div class="card-body">
                 <h5 class="card-title">Información del Evento</h5>
                 <p><strong>Deporte:</strong> {{ evento.deporte.nombre }}</p>
+                {% if evento.sede %}
+                <p>
+                    <strong>Sede:</strong>
+                    <a href="{% url 'eventos:detalle_sede' evento.sede.pk %}">{{ evento.sede.nombre }}</a>
+                    ({{ evento.sede.get_tipo_display }} - {{ evento.sede.ciudad }}{% if evento.sede.capacidad %}, cap. {{ evento.sede.capacidad }}{% endif %})
+                </p>
+                {% endif %}
                 <p><strong>Fecha:</strong> {{ evento.fecha|date:"d/m/Y H:i" }}</p>
                 <p><strong>Lugar:</strong> {{ evento.lugar }}</p>
                 <p>

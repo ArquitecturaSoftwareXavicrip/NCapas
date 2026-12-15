@@ -1,6 +1,6 @@
-from typing import List, Optional
+from typing import Optional
 from django.db.models import QuerySet
-from .models import Deporte, Evento, Participante, EventoParticipante
+from .models import Deporte, Evento, Participante, EventoParticipante, Sede
 
 
 class DeporteRepository:
@@ -119,7 +119,7 @@ class EventoRepository:
     @staticmethod
     def get_all() -> QuerySet[Evento]:
         """Obtener todos los eventos"""
-        return Evento.objects.select_related('deporte').prefetch_related(
+        return Evento.objects.select_related('deporte', 'sede').prefetch_related(
             'participantes',
             'inscripciones__participante',
         ).all()
@@ -128,7 +128,7 @@ class EventoRepository:
     def get_by_id(evento_id: int) -> Optional[Evento]:
         """Obtener un evento por su ID"""
         try:
-            return Evento.objects.select_related('deporte').prefetch_related(
+            return Evento.objects.select_related('deporte', 'sede').prefetch_related(
                 'participantes',
                 'inscripciones__participante',
             ).get(pk=evento_id)
@@ -138,27 +138,53 @@ class EventoRepository:
     @staticmethod
     def get_by_deporte(deporte_id: int) -> QuerySet[Evento]:
         """Obtener eventos filtrados por deporte"""
-        return Evento.objects.filter(deporte_id=deporte_id).select_related('deporte')
+        return Evento.objects.filter(deporte_id=deporte_id).select_related('deporte', 'sede')
+
+    @staticmethod
+    def get_by_sede(sede_id: int) -> QuerySet[Evento]:
+        """Obtener eventos asociados a una sede"""
+        return Evento.objects.filter(sede_id=sede_id).select_related('deporte', 'sede').prefetch_related(
+            'inscripciones__participante',
+        )
+
+    @staticmethod
+    def get_futuros_by_sede(sede_id: int) -> QuerySet[Evento]:
+        """Obtener eventos futuros asociados a una sede"""
+        from django.utils import timezone
+        return Evento.objects.filter(
+            sede_id=sede_id,
+            fecha__gte=timezone.now(),
+        ).select_related('deporte', 'sede').prefetch_related('inscripciones')
+
+    @staticmethod
+    def existe_conflicto_sede_fecha(sede_id: int, fecha, exclude_id: int = None) -> bool:
+        """Verificar si existe otro evento en la misma sede y fecha exacta"""
+        qs = Evento.objects.filter(sede_id=sede_id, fecha=fecha)
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.exists()
 
     @staticmethod
     def get_futuros() -> QuerySet[Evento]:
         """Obtener eventos futuros"""
         from django.utils import timezone
-        return Evento.objects.filter(fecha__gte=timezone.now()).select_related('deporte')
+        return Evento.objects.filter(fecha__gte=timezone.now()).select_related('deporte', 'sede')
 
     @staticmethod
     def get_pasados() -> QuerySet[Evento]:
         """Obtener eventos pasados"""
         from django.utils import timezone
-        return Evento.objects.filter(fecha__lt=timezone.now()).select_related('deporte')
+        return Evento.objects.filter(fecha__lt=timezone.now()).select_related('deporte', 'sede')
 
     @staticmethod
     def create(nombre: str, deporte_id: int, fecha, lugar: str,
-               descripcion: str = None, cupo_maximo: int = None) -> Evento:
+               descripcion: str = None, cupo_maximo: int = None,
+               sede_id: int = None) -> Evento:
         """Crear un nuevo evento"""
         return Evento.objects.create(
             nombre=nombre,
             deporte_id=deporte_id,
+            sede_id=sede_id,
             fecha=fecha,
             lugar=lugar,
             descripcion=descripcion,
@@ -168,12 +194,15 @@ class EventoRepository:
     @staticmethod
     def update(evento: Evento, nombre: str = None, deporte_id: int = None,
                fecha=None, lugar: str = None, descripcion: str = None,
-               cupo_maximo: int = None, actualizar_cupo: bool = False) -> Evento:
+               cupo_maximo: int = None, actualizar_cupo: bool = False,
+               sede_id: int = None, actualizar_sede: bool = False) -> Evento:
         """Actualizar un evento existente"""
         if nombre:
             evento.nombre = nombre
         if deporte_id:
             evento.deporte_id = deporte_id
+        if actualizar_sede or sede_id is not None:
+            evento.sede_id = sede_id
         if fecha:
             evento.fecha = fecha
         if lugar:
@@ -342,5 +371,102 @@ class InscripcionRepository:
             inscripcion.delete()
             return True
         except EventoParticipante.DoesNotExist:
+            return False
+
+
+class SedeRepository:
+    """Repositorio para operaciones de acceso a datos de Sede"""
+
+    @staticmethod
+    def get_all() -> QuerySet[Sede]:
+        """Obtener todas las sedes con prefetch de eventos"""
+        return Sede.objects.prefetch_related('eventos').all()
+
+    @staticmethod
+    def get_disponibles() -> QuerySet[Sede]:
+        """Obtener únicamente las sedes disponibles"""
+        return Sede.objects.filter(disponible=True).order_by('nombre')
+
+    @staticmethod
+    def get_filtradas(ciudad: str = None, tipo: str = None,
+                      disponible: Optional[bool] = None) -> QuerySet[Sede]:
+        """Obtener sedes filtradas por ciudad, tipo y/o disponibilidad"""
+        qs = SedeRepository.get_all()
+        if ciudad:
+            qs = qs.filter(ciudad__icontains=ciudad)
+        if tipo:
+            qs = qs.filter(tipo=tipo)
+        if disponible is not None:
+            qs = qs.filter(disponible=disponible)
+        return qs
+
+    @staticmethod
+    def get_by_id(sede_id: int) -> Optional[Sede]:
+        """Obtener una sede por su ID"""
+        try:
+            return Sede.objects.prefetch_related('eventos__deporte').get(pk=sede_id)
+        except Sede.DoesNotExist:
+            return None
+
+    @staticmethod
+    def get_by_nombre_ci(nombre: str, exclude_id: int = None) -> Optional[Sede]:
+        """Buscar una sede por nombre sin distinguir mayúsculas/minúsculas"""
+        qs = Sede.objects.filter(nombre__iexact=nombre)
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.first()
+
+    @staticmethod
+    def count_disponibles() -> int:
+        """Contar sedes marcadas como disponibles"""
+        return Sede.objects.filter(disponible=True).count()
+
+    @staticmethod
+    def create(nombre: str, tipo: str, ciudad: str, direccion: str,
+               capacidad: int = None, disponible: bool = True,
+               observaciones: str = None) -> Sede:
+        """Crear una nueva sede"""
+        return Sede.objects.create(
+            nombre=nombre,
+            tipo=tipo,
+            ciudad=ciudad,
+            direccion=direccion,
+            capacidad=capacidad,
+            disponible=disponible,
+            observaciones=observaciones,
+        )
+
+    @staticmethod
+    def update(sede: Sede, nombre: str = None, tipo: str = None,
+               ciudad: str = None, direccion: str = None,
+               capacidad: int = None, actualizar_capacidad: bool = False,
+               disponible: bool = None, observaciones: str = None,
+               actualizar_observaciones: bool = False) -> Sede:
+        """Actualizar una sede existente"""
+        if nombre:
+            sede.nombre = nombre
+        if tipo:
+            sede.tipo = tipo
+        if ciudad:
+            sede.ciudad = ciudad
+        if direccion:
+            sede.direccion = direccion
+        if actualizar_capacidad or capacidad is not None:
+            sede.capacidad = capacidad
+        if disponible is not None:
+            sede.disponible = disponible
+        if actualizar_observaciones or observaciones is not None:
+            sede.observaciones = observaciones
+        sede.save()
+        return sede
+
+    @staticmethod
+    def delete(sede_id: int) -> bool:
+        """Eliminar una sede por su ID"""
+        try:
+            sede = Sede.objects.get(pk=sede_id)
+            sede.delete()
+            return True
+        except Sede.DoesNotExist:
             return False
 

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Deporte, Evento, Participante, EventoParticipante
+from .models import Deporte, Evento, Participante, EventoParticipante, Sede
 
 
 @admin.register(Deporte)
@@ -18,10 +18,18 @@ class ParticipanteAdmin(admin.ModelAdmin):
     ordering = ('apellido', 'nombre')
 
 
+@admin.register(Sede)
+class SedeAdmin(admin.ModelAdmin):
+    list_display = ('id', 'nombre', 'tipo', 'ciudad', 'capacidad', 'disponible', 'fecha_creacion')
+    list_filter = ('tipo', 'ciudad', 'disponible')
+    search_fields = ('nombre', 'ciudad', 'direccion', 'observaciones')
+    ordering = ('nombre',)
+
+
 @admin.register(Evento)
 class EventoAdmin(admin.ModelAdmin):
-    list_display = ('id', 'nombre', 'deporte', 'fecha', 'lugar', 'cupo_maximo', 'fecha_creacion')
-    list_filter = ('deporte', 'fecha', 'fecha_creacion')
+    list_display = ('id', 'nombre', 'deporte', 'sede', 'fecha', 'lugar', 'cupo_maximo', 'fecha_creacion')
+    list_filter = ('deporte', 'sede', 'fecha', 'fecha_creacion')
     search_fields = ('nombre', 'lugar', 'descripcion')
     ordering = ('-fecha',)
     filter_horizontal = ('participantes',)

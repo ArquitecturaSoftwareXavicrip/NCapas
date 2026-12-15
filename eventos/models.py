@@ -39,6 +39,56 @@ class Participante(models.Model):
         return f"{self.nombre} {self.apellido}"
 
 
+class Sede(models.Model):
+    """Modelo para representar una sede o escenario deportivo"""
+    TIPO_ESTADIO = 'ESTADIO'
+    TIPO_COLISEO = 'COLISEO'
+    TIPO_CANCHA = 'CANCHA'
+    TIPO_PISCINA = 'PISCINA'
+    TIPO_PISTA = 'PISTA'
+    TIPO_COMPLEJO = 'COMPLEJO'
+    TIPO_OTRO = 'OTRO'
+    TIPOS_ESCENARIO = [
+        (TIPO_ESTADIO, 'Estadio'),
+        (TIPO_COLISEO, 'Coliseo'),
+        (TIPO_CANCHA, 'Cancha'),
+        (TIPO_PISCINA, 'Piscina'),
+        (TIPO_PISTA, 'Pista'),
+        (TIPO_COMPLEJO, 'Complejo Deportivo'),
+        (TIPO_OTRO, 'Otro'),
+    ]
+
+    nombre = models.CharField(max_length=150, unique=True, verbose_name="Nombre")
+    tipo = models.CharField(
+        max_length=30,
+        choices=TIPOS_ESCENARIO,
+        default=TIPO_CANCHA,
+        verbose_name="Tipo de Escenario"
+    )
+    ciudad = models.CharField(max_length=100, verbose_name="Ciudad")
+    direccion = models.CharField(max_length=250, verbose_name="Dirección")
+    capacidad = models.PositiveIntegerField(
+        blank=True,
+        null=True,
+        verbose_name="Capacidad Máxima"
+    )
+    disponible = models.BooleanField(default=True, verbose_name="Disponible")
+    observaciones = models.TextField(blank=True, null=True, verbose_name="Observaciones")
+    fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
+
+    class Meta:
+        verbose_name = "Sede"
+        verbose_name_plural = "Sedes"
+        ordering = ['nombre']
+
+    def __str__(self):
+        return f"{self.nombre} ({self.ciudad})"
+
+    @property
+    def total_eventos(self) -> int:
+        return len(self.eventos.all())
+
+
 class Evento(models.Model):
     """Modelo para representar un evento deportivo"""
     nombre = models.CharField(max_length=200, verbose_name="Nombre")
@@ -47,6 +97,14 @@ class Evento(models.Model):
         on_delete=models.CASCADE,
         related_name='eventos',
         verbose_name="Deporte"
+    )
+    sede = models.ForeignKey(
+        Sede,
+        on_delete=models.PROTECT,
+        related_name='eventos',
+        blank=True,
+        null=True,
+        verbose_name="Sede / Escenario"
     )
     fecha = models.DateTimeField(verbose_name="Fecha del Evento")
     lugar = models.CharField(max_length=200, verbose_name="Lugar")

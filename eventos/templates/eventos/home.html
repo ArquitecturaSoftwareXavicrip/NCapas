@@ -10,40 +10,49 @@
     </div>
 </div>
 
-<div class="row mt-4">
-    <div class="col-md-3 mb-4">
-        <div class="card text-center">
+<div class="row row-cols-1 row-cols-md-3 row-cols-lg-5 g-3 mt-4">
+    <div class="col">
+        <div class="card text-center h-100">
             <div class="card-body">
                 <h5 class="card-title">Deportes</h5>
                 <h2 class="text-primary">{{ total_deportes }}</h2>
-                <a href="{% url 'eventos:lista_deportes' %}" class="btn btn-primary">Ver Deportes</a>
+                <a href="{% url 'eventos:lista_deportes' %}" class="btn btn-primary btn-sm">Ver Deportes</a>
             </div>
         </div>
     </div>
-    <div class="col-md-3 mb-4">
-        <div class="card text-center">
+    <div class="col">
+        <div class="card text-center h-100">
+            <div class="card-body">
+                <h5 class="card-title">Sedes Disponibles</h5>
+                <h2 class="text-secondary">{{ total_sedes_disponibles }}</h2>
+                <a href="{% url 'eventos:lista_sedes' %}" class="btn btn-secondary btn-sm">Ver Sedes</a>
+            </div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="card text-center h-100">
             <div class="card-body">
                 <h5 class="card-title">Eventos</h5>
                 <h2 class="text-success">{{ total_eventos }}</h2>
-                <a href="{% url 'eventos:lista_eventos' %}" class="btn btn-success">Ver Eventos</a>
+                <a href="{% url 'eventos:lista_eventos' %}" class="btn btn-success btn-sm">Ver Eventos</a>
             </div>
         </div>
     </div>
-    <div class="col-md-3 mb-4">
-        <div class="card text-center">
+    <div class="col">
+        <div class="card text-center h-100">
             <div class="card-body">
                 <h5 class="card-title">Participantes</h5>
                 <h2 class="text-info">{{ total_participantes }}</h2>
-                <a href="{% url 'eventos:lista_participantes' %}" class="btn btn-info">Ver Participantes</a>
+                <a href="{% url 'eventos:lista_participantes' %}" class="btn btn-info btn-sm">Ver Participantes</a>
             </div>
         </div>
     </div>
-    <div class="col-md-3 mb-4">
-        <div class="card text-center">
+    <div class="col">
+        <div class="card text-center h-100">
             <div class="card-body">
                 <h5 class="card-title">Inscripciones Activas</h5>
                 <h2 class="text-warning">{{ total_inscripciones_activas }}</h2>
-                <a href="{% url 'eventos:lista_inscripciones' %}" class="btn btn-warning">Ver Inscripciones</a>
+                <a href="{% url 'eventos:lista_inscripciones' %}" class="btn btn-warning btn-sm">Ver Inscripciones</a>
             </div>
         </div>
     </div>

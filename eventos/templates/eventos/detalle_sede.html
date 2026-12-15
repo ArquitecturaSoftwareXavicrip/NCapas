@@ -1,0 +1,90 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Detalle de Sede - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+{% if sede %}
+<div class="row">
+    <div class="col-md-8">
+        <h1>{{ sede.nombre }}</h1>
+        <div class="card mt-4">
+            <div class="card-body">
+                <h5 class="card-title">Información de la Sede</h5>
+                <p><strong>Tipo de Escenario:</strong> {{ sede.get_tipo_display }}</p>
+                <p><strong>Ciudad:</strong> {{ sede.ciudad }}</p>
+                <p><strong>Dirección:</strong> {{ sede.direccion }}</p>
+                <p><strong>Capacidad Máxima:</strong> {{ sede.capacidad|default:"Sin límite" }}</p>
+                <p>
+                    <strong>Disponibilidad:</strong>
+                    {% if sede.disponible %}
+                        <span class="badge bg-success">Disponible</span>
+                    {% else %}
+                        <span class="badge bg-secondary">No disponible</span>
+                    {% endif %}
+                </p>
+                <p><strong>Observaciones:</strong> {{ sede.observaciones|default:"Sin observaciones" }}</p>
+                <p><strong>Fecha de Creación:</strong> {{ sede.fecha_creacion|date:"d/m/Y H:i" }}</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Acciones</h5>
+                <a href="{% url 'eventos:editar_sede' sede.pk %}" class="btn btn-warning w-100 mb-2">Editar</a>
+                <a href="{% url 'eventos:eliminar_sede' sede.pk %}" class="btn btn-danger w-100 mb-2">Eliminar</a>
+                <a href="{% url 'eventos:lista_sedes' %}" class="btn btn-secondary w-100">Volver a Sedes</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <h3>Eventos Programados en esta Sede ({{ eventos.count }})</h3>
+        {% if eventos %}
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>Nombre</th>
+                        <th>Deporte</th>
+                        <th>Fecha</th>
+                        <th>Inscritos / Cupo</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for evento in eventos %}
+                    <tr>
+                        <td><strong>{{ evento.nombre }}</strong></td>
+                        <td>{{ evento.deporte.nombre }}</td>
+                        <td>{{ evento.fecha|date:"d/m/Y H:i" }}</td>
+                        <td>
+                            {% if evento.cupo_maximo %}
+                                {{ evento.inscritos_activos }} / {{ evento.cupo_maximo }}
+                            {% else %}
+                                {{ evento.inscritos_activos }} / Sin límite
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'eventos:detalle_evento' evento.pk %}" class="btn btn-sm btn-info">Ver Evento</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-info">
+            No hay eventos programados en esta sede.
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="alert alert-warning">
+    Sede no encontrada.
+</div>
+{% endif %}
+{% endblock %}
