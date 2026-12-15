@@ -1,5 +1,13 @@
 from django.contrib import admin
-from .models import Deporte, Evento, Participante, EventoParticipante, Sede, CategoriaEvento
+from .models import (
+    Deporte,
+    Evento,
+    Participante,
+    EventoParticipante,
+    Sede,
+    CategoriaEvento,
+    Equipo,
+)
 
 
 @admin.register(Deporte)
@@ -10,10 +18,27 @@ class DeporteAdmin(admin.ModelAdmin):
     ordering = ('nombre',)
 
 
+@admin.register(Equipo)
+class EquipoAdmin(admin.ModelAdmin):
+    list_display = (
+        'id',
+        'nombre',
+        'sigla',
+        'deporte',
+        'ciudad',
+        'entrenador',
+        'activo',
+        'fecha_creacion',
+    )
+    list_filter = ('deporte', 'ciudad', 'activo')
+    search_fields = ('nombre', 'sigla', 'ciudad', 'entrenador', 'descripcion')
+    ordering = ('nombre',)
+
+
 @admin.register(Participante)
 class ParticipanteAdmin(admin.ModelAdmin):
-    list_display = ('id', 'nombre', 'apellido', 'email', 'telefono', 'fecha_creacion')
-    list_filter = ('fecha_creacion',)
+    list_display = ('id', 'nombre', 'apellido', 'email', 'telefono', 'equipo', 'fecha_creacion')
+    list_filter = ('equipo', 'fecha_creacion')
     search_fields = ('nombre', 'apellido', 'email')
     ordering = ('apellido', 'nombre')
 
@@ -60,11 +85,12 @@ class EventoParticipanteAdmin(admin.ModelAdmin):
         'evento',
         'participante',
         'categoria',
+        'equipo',
         'numero_inscripcion',
         'estado',
         'fecha_inscripcion',
     )
-    list_filter = ('estado', 'categoria', 'fecha_inscripcion', 'evento')
+    list_filter = ('estado', 'categoria', 'equipo', 'fecha_inscripcion', 'evento')
     search_fields = (
         'evento__nombre',
         'participante__nombre',

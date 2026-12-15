@@ -18,6 +18,7 @@
                 <th>Apellido</th>
                 <th>Email</th>
                 <th>Teléfono</th>
+                <th>Equipo</th>
                 <th>Fecha de Creación</th>
                 <th>Acciones</th>
             </tr>
@@ -30,6 +31,15 @@
                 <td>{{ participante.apellido }}</td>
                 <td>{{ participante.email }}</td>
                 <td>{{ participante.telefono|default:"-" }}</td>
+                <td>
+                    {% if participante.equipo %}
+                        <a href="{% url 'eventos:detalle_equipo' participante.equipo.pk %}">
+                            {{ participante.equipo.nombre }}
+                        </a>
+                    {% else %}
+                        Independiente
+                    {% endif %}
+                </td>
                 <td>{{ participante.fecha_creacion|date:"d/m/Y" }}</td>
                 <td>
                     <a href="{% url 'eventos:detalle_participante' participante.pk %}" class="btn btn-sm btn-info">Ver</a>

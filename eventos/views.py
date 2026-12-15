@@ -12,6 +12,7 @@ from .models import (
     EventoParticipante,
     Sede,
     CategoriaEvento,
+    Equipo,
 )
 from .forms import (
     DeporteForm,
@@ -21,6 +22,8 @@ from .forms import (
     InscripcionRapidaForm,
     SedeForm,
     CategoriaEventoForm,
+    EquipoForm,
+    EquipoMiembroForm,
 )
 from .services import (
     DeporteService,
@@ -29,6 +32,7 @@ from .services import (
     InscripcionService,
     SedeService,
     CategoriaEventoService,
+    EquipoService,
 )
 
 
@@ -153,16 +157,18 @@ class ParticipanteCreateView(CreateView):
             apellido = form.cleaned_data['apellido']
             email = form.cleaned_data['email']
             telefono = form.cleaned_data.get('telefono', '')
+            equipo = form.cleaned_data.get('equipo')
             ParticipanteService.crear(
                 nombre=nombre,
                 apellido=apellido,
                 email=email,
-                telefono=telefono
+                telefono=telefono,
+                equipo_id=equipo.id if equipo else None,
             )
             messages.success(self.request, f'Participante "{nombre} {apellido}" creado exitosamente.')
             return redirect(self.success_url)
         except ValidationError as e:
-            messages.error(self.request, str(e))
+            messages.error(self.request, _mensaje_error(e))
             return self.form_invalid(form)
 
 
@@ -202,17 +208,20 @@ class ParticipanteUpdateView(UpdateView):
             apellido = form.cleaned_data.get('apellido')
             email = form.cleaned_data.get('email')
             telefono = form.cleaned_data.get('telefono')
+            equipo = form.cleaned_data.get('equipo')
             ParticipanteService.actualizar(
                 participante_id,
                 nombre=nombre,
                 apellido=apellido,
                 email=email,
-                telefono=telefono
+                telefono=telefono,
+                equipo_id=equipo.id if equipo else None,
+                actualizar_equipo=True,
             )
             messages.success(self.request, 'Participante actualizado exitosamente.')
             return redirect(self.success_url)
         except ValidationError as e:
-            messages.error(self.request, str(e))
+            messages.error(self.request, _mensaje_error(e))
             return self.form_invalid(form)
 
 
@@ -298,7 +307,10 @@ class EventoDetailView(DetailView):
             context['categorias'] = CategoriaEventoService.obtener_por_evento(self.object.id)
             context['participantes'] = self.object.participantes.all()
             context['todos_participantes'] = ParticipanteService.obtener_todos()
-            context['form_inscripcion_rapida'] = InscripcionRapidaForm(evento_id=self.object.id)
+            context['form_inscripcion_rapida'] = InscripcionRapidaForm(
+                evento_id=self.object.id,
+                deporte_id=self.object.deporte_id,
+            )
         return context
 
 
@@ -402,6 +414,7 @@ class InscripcionCreateView(CreateView):
     def form_valid(self, form):
         try:
             categoria = form.cleaned_data.get('categoria')
+            equipo = form.cleaned_data.get('equipo')
             inscripcion = InscripcionService.crear(
                 evento_id=form.cleaned_data['evento'].id,
                 participante_id=form.cleaned_data['participante'].id,
@@ -409,6 +422,7 @@ class InscripcionCreateView(CreateView):
                 estado=form.cleaned_data.get('estado') or EventoParticipante.ESTADO_CONFIRMADA,
                 observaciones=form.cleaned_data.get('observaciones'),
                 categoria_id=categoria.id if categoria else None,
+                equipo_id=equipo.id if equipo else None,
             )
             messages.success(
                 self.request,
@@ -452,6 +466,7 @@ class InscripcionUpdateView(UpdateView):
     def form_valid(self, form):
         try:
             categoria = form.cleaned_data.get('categoria')
+            equipo = form.cleaned_data.get('equipo')
             inscripcion = InscripcionService.actualizar(
                 inscripcion_id=self.kwargs.get('pk'),
                 numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
@@ -460,6 +475,8 @@ class InscripcionUpdateView(UpdateView):
                 actualizar_observaciones=True,
                 categoria_id=categoria.id if categoria else None,
                 actualizar_categoria=True,
+                equipo_id=equipo.id if equipo else None,
+                actualizar_equipo=True,
             )
             messages.success(self.request, 'Inscripción actualizada exitosamente.')
             return redirect('eventos:detalle_inscripcion', pk=inscripcion.pk)
@@ -517,19 +534,26 @@ def inscripcion_cambiar_estado(request, pk):
 @require_POST
 def evento_inscribir_participante(request, pk):
     """Acción rápida para inscribir un participante desde el detalle del evento"""
-    form = InscripcionRapidaForm(request.POST, evento_id=pk)
+    evento = EventoService.obtener_por_id(pk)
+    form = InscripcionRapidaForm(
+        request.POST,
+        evento_id=pk,
+        deporte_id=evento.deporte_id if evento else None,
+    )
     if not form.is_valid():
         messages.error(request, 'Seleccione un participante válido para inscribir.')
         return redirect('eventos:detalle_evento', pk=pk)
 
     try:
         categoria = form.cleaned_data.get('categoria')
+        equipo = form.cleaned_data.get('equipo')
         inscripcion = InscripcionService.crear(
             evento_id=pk,
             participante_id=form.cleaned_data['participante'].id,
             numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
             observaciones=form.cleaned_data.get('observaciones'),
             categoria_id=categoria.id if categoria else None,
+            equipo_id=equipo.id if equipo else None,
         )
         messages.success(
             request,
@@ -828,6 +852,171 @@ class CategoriaEventoDeleteView(DeleteView):
             return redirect('eventos:detalle_categoria', pk=categoria.pk)
 
 
+# ==================== VISTAS PARA EQUIPOS / CLUBES ====================
+
+class EquipoListView(ListView):
+    """Vista para listar y filtrar equipos o clubes deportivos"""
+    model = Equipo
+    template_name = 'eventos/lista_equipos.html'
+    context_object_name = 'equipos'
+
+    def get_queryset(self):
+        deporte_id = _parse_optional_int(self.request.GET.get('deporte', '').strip())
+        ciudad = self.request.GET.get('ciudad', '').strip() or None
+        activo = _parse_optional_bool(self.request.GET.get('activo', '').strip())
+        return EquipoService.obtener_filtrados(
+            deporte_id=deporte_id,
+            ciudad=ciudad,
+            activo=activo,
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['deportes_filtro'] = DeporteService.obtener_todos()
+        context['filtro_deporte'] = self.request.GET.get('deporte', '')
+        context['filtro_ciudad'] = self.request.GET.get('ciudad', '')
+        context['filtro_activo'] = self.request.GET.get('activo', '')
+        return context
+
+
+class EquipoCreateView(CreateView):
+    """Vista para crear un nuevo equipo o club"""
+    model = Equipo
+    form_class = EquipoForm
+    template_name = 'eventos/crear_equipo.html'
+    success_url = reverse_lazy('eventos:lista_equipos')
+
+    def form_valid(self, form):
+        try:
+            equipo = EquipoService.crear(
+                nombre=form.cleaned_data['nombre'],
+                deporte_id=form.cleaned_data['deporte'].id,
+                ciudad=form.cleaned_data['ciudad'],
+                sigla=form.cleaned_data.get('sigla'),
+                entrenador=form.cleaned_data.get('entrenador'),
+                activo=form.cleaned_data.get('activo', True),
+                descripcion=form.cleaned_data.get('descripcion'),
+            )
+            messages.success(self.request, f'Equipo "{equipo.nombre}" creado exitosamente.')
+            return redirect(self.success_url)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class EquipoDetailView(DetailView):
+    """Vista para ver detalles de un equipo, sus miembros e inscripciones"""
+    model = Equipo
+    template_name = 'eventos/detalle_equipo.html'
+    context_object_name = 'equipo'
+
+    def get_object(self):
+        equipo = EquipoService.obtener_por_id(self.kwargs.get('pk'))
+        if not equipo:
+            messages.error(self.request, 'Equipo no encontrado.')
+            return None
+        return equipo
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.object:
+            context['miembros'] = ParticipanteService.obtener_por_equipo(self.object.id)
+            context['inscripciones'] = InscripcionService.obtener_por_equipo(self.object.id)
+            context['form_miembro'] = EquipoMiembroForm()
+        return context
+
+
+class EquipoUpdateView(UpdateView):
+    """Vista para editar un equipo o club existente"""
+    model = Equipo
+    form_class = EquipoForm
+    template_name = 'eventos/crear_equipo.html'
+
+    def get_object(self):
+        equipo = EquipoService.obtener_por_id(self.kwargs.get('pk'))
+        if not equipo:
+            messages.error(self.request, 'Equipo no encontrado.')
+            return None
+        return equipo
+
+    def form_valid(self, form):
+        try:
+            equipo = EquipoService.actualizar(
+                equipo_id=self.kwargs.get('pk'),
+                nombre=form.cleaned_data.get('nombre'),
+                sigla=form.cleaned_data.get('sigla'),
+                actualizar_sigla=True,
+                deporte_id=form.cleaned_data['deporte'].id,
+                ciudad=form.cleaned_data.get('ciudad'),
+                entrenador=form.cleaned_data.get('entrenador'),
+                actualizar_entrenador=True,
+                activo=form.cleaned_data.get('activo'),
+                descripcion=form.cleaned_data.get('descripcion'),
+                actualizar_descripcion=True,
+            )
+            messages.success(self.request, 'Equipo actualizado exitosamente.')
+            return redirect('eventos:detalle_equipo', pk=equipo.pk)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class EquipoDeleteView(DeleteView):
+    """Vista para confirmar y eliminar un equipo validando reglas en el servicio"""
+    model = Equipo
+    template_name = 'eventos/eliminar_equipo.html'
+    context_object_name = 'equipo'
+
+    def get_object(self):
+        return EquipoService.obtener_por_id(self.kwargs.get('pk'))
+
+    def form_valid(self, form):
+        equipo = self.object
+        if not equipo:
+            messages.error(self.request, 'Equipo no encontrado.')
+            return redirect('eventos:lista_equipos')
+        try:
+            EquipoService.eliminar(equipo.pk)
+            messages.success(self.request, 'Equipo eliminado exitosamente.')
+            return redirect('eventos:lista_equipos')
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return redirect('eventos:detalle_equipo', pk=equipo.pk)
+
+
+@require_POST
+def equipo_agregar_miembro(request, pk):
+    """Acción rápida para afiliar un participante al equipo desde su detalle"""
+    participante_id = _parse_optional_int((request.POST.get('participante') or '').strip())
+    if not participante_id:
+        messages.error(request, 'Seleccione un participante válido para afiliar al equipo.')
+        return redirect('eventos:detalle_equipo', pk=pk)
+
+    try:
+        participante = EquipoService.agregar_miembro(pk, participante_id)
+        messages.success(
+            request,
+            f'Participante "{participante.nombre_completo}" afiliado al equipo exitosamente.'
+        )
+    except ValidationError as e:
+        messages.error(request, _mensaje_error(e))
+    return redirect('eventos:detalle_equipo', pk=pk)
+
+
+@require_POST
+def equipo_remover_miembro(request, pk, participante_id):
+    """Acción rápida para desvincular un participante del equipo"""
+    try:
+        participante = EquipoService.remover_miembro(pk, participante_id)
+        messages.success(
+            request,
+            f'Participante "{participante.nombre_completo}" removido del equipo.'
+        )
+    except ValidationError as e:
+        messages.error(request, _mensaje_error(e))
+    return redirect('eventos:detalle_equipo', pk=pk)
+
+
 # ==================== VISTA PRINCIPAL ====================
 
 def home(request):
@@ -838,6 +1027,7 @@ def home(request):
         'total_participantes': ParticipanteService.obtener_todos().count(),
         'total_inscripciones_activas': InscripcionService.contar_activas_totales(),
         'total_sedes_disponibles': SedeService.contar_disponibles(),
+        'total_equipos_activos': EquipoService.contar_activos(),
         'eventos_futuros': EventoService.obtener_futuros()[:5],
     }
     return render(request, 'eventos/home.html', context)

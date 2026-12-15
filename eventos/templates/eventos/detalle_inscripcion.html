@@ -35,6 +35,16 @@
                         Sin categoría
                     {% endif %}
                 </p>
+                <p>
+                    <strong>Equipo / Club:</strong>
+                    {% if inscripcion.equipo %}
+                        <a href="{% url 'eventos:detalle_equipo' inscripcion.equipo.pk %}">
+                            {{ inscripcion.equipo.nombre }}
+                        </a>
+                    {% else %}
+                        Individual
+                    {% endif %}
+                </p>
                 <p><strong>Fecha del Evento:</strong> {{ inscripcion.evento.fecha|date:"d/m/Y H:i" }}</p>
                 <p>
                     <strong>Participante:</strong>

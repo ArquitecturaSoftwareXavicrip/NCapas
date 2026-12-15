@@ -8,6 +8,7 @@ from .models import (
     EventoParticipante,
     Sede,
     CategoriaEvento,
+    Equipo,
 )
 from .repositories import (
     DeporteRepository,
@@ -16,6 +17,7 @@ from .repositories import (
     InscripcionRepository,
     SedeRepository,
     CategoriaEventoRepository,
+    EquipoRepository,
 )
 
 
@@ -75,11 +77,15 @@ class DeporteService:
         if not deporte:
             raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
 
-        # Validar que no tenga eventos asociados
+        # Validar que no tenga eventos ni equipos asociados
         eventos = EventoRepository.get_by_deporte(deporte_id)
         if eventos.exists():
             raise ValidationError(
                 f"No se puede eliminar el deporte '{deporte.nombre}' porque tiene eventos asociados"
+            )
+        if EquipoRepository.get_by_deporte(deporte_id).exists():
+            raise ValidationError(
+                f"No se puede eliminar el deporte '{deporte.nombre}' porque tiene equipos asociados"
             )
 
         return DeporteRepository.delete(deporte_id)
@@ -99,7 +105,27 @@ class ParticipanteService:
         return ParticipanteRepository.get_by_id(participante_id)
 
     @staticmethod
-    def crear(nombre: str, apellido: str, email: str, telefono: str = None) -> Participante:
+    def obtener_por_equipo(equipo_id: int):
+        """Obtener participantes afiliados a un equipo"""
+        return ParticipanteRepository.get_by_equipo(equipo_id)
+
+    @staticmethod
+    def _validar_equipo_participante(equipo_id: Optional[int],
+                                     equipo_actual_id: int = None) -> Optional[Equipo]:
+        if equipo_id is None:
+            return None
+        equipo = EquipoRepository.get_by_id(equipo_id)
+        if not equipo:
+            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
+        if not equipo.activo and equipo.id != equipo_actual_id:
+            raise ValidationError(
+                f"El equipo '{equipo.nombre}' está inactivo y no admite nuevas afiliaciones"
+            )
+        return equipo
+
+    @staticmethod
+    def crear(nombre: str, apellido: str, email: str,
+              telefono: str = None, equipo_id: int = None) -> Participante:
         """Crear un nuevo participante con validaciones de negocio"""
         # Validar campos obligatorios
         if not nombre or not nombre.strip():
@@ -119,16 +145,20 @@ class ParticipanteService:
         if participante_existente:
             raise ValidationError(f"Ya existe un participante con el email '{email_limpio}'")
 
+        ParticipanteService._validar_equipo_participante(equipo_id)
+
         return ParticipanteRepository.create(
             nombre=nombre.strip(),
             apellido=apellido.strip(),
             email=email_limpio,
-            telefono=telefono.strip() if telefono else None
+            telefono=telefono.strip() if telefono else None,
+            equipo_id=equipo_id,
         )
 
     @staticmethod
     def actualizar(participante_id: int, nombre: str = None, apellido: str = None,
-                   email: str = None, telefono: str = None) -> Participante:
+                   email: str = None, telefono: str = None,
+                   equipo_id: int = None, actualizar_equipo: bool = False) -> Participante:
         """Actualizar un participante existente con validaciones"""
         participante = ParticipanteRepository.get_by_id(participante_id)
         if not participante:
@@ -162,12 +192,20 @@ class ParticipanteService:
                 raise ValidationError(f"Ya existe otro participante con el email '{email_limpio}'")
             email = email_limpio
 
+        if actualizar_equipo or equipo_id is not None:
+            ParticipanteService._validar_equipo_participante(
+                equipo_id,
+                equipo_actual_id=participante.equipo_id,
+            )
+
         return ParticipanteRepository.update(
             participante,
             nombre=nombre,
             apellido=apellido,
             email=email,
-            telefono=telefono.strip() if telefono else None
+            telefono=telefono.strip() if telefono else None,
+            equipo_id=equipo_id,
+            actualizar_equipo=actualizar_equipo,
         )
 
     @staticmethod
@@ -414,6 +452,11 @@ class InscripcionService:
         return InscripcionRepository.get_by_categoria(categoria_id)
 
     @staticmethod
+    def obtener_por_equipo(equipo_id: int):
+        """Obtener inscripciones asociadas a un equipo"""
+        return InscripcionRepository.get_by_equipo(equipo_id)
+
+    @staticmethod
     def contar_activas_totales() -> int:
         """Contar el total de inscripciones activas"""
         return InscripcionRepository.count_activas_totales()
@@ -489,10 +532,30 @@ class InscripcionService:
         return categoria
 
     @staticmethod
+    def _validar_equipo_inscripcion(evento: Evento, equipo_id: Optional[int],
+                                    validar_activo: bool = True) -> Optional[Equipo]:
+        if equipo_id is None:
+            return None
+        equipo = EquipoRepository.get_by_id(equipo_id)
+        if not equipo:
+            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
+        if equipo.deporte_id != evento.deporte_id:
+            raise ValidationError(
+                f"El equipo '{equipo.nombre}' pertenece al deporte '{equipo.deporte.nombre}' "
+                f"y no al deporte del evento '{evento.deporte.nombre}'"
+            )
+        if validar_activo and not equipo.activo:
+            raise ValidationError(
+                f"El equipo '{equipo.nombre}' está inactivo y no puede asignarse a la inscripción"
+            )
+        return equipo
+
+    @staticmethod
     def crear(evento_id: int, participante_id: int, numero_inscripcion: str = None,
               estado: str = EventoParticipante.ESTADO_CONFIRMADA,
               observaciones: str = None,
-              categoria_id: int = None) -> EventoParticipante:
+              categoria_id: int = None,
+              equipo_id: int = None) -> EventoParticipante:
         """Crear una nueva inscripción o reactivar una cancelada aplicando reglas de negocio"""
         evento = EventoRepository.get_by_id(evento_id)
         if not evento:
@@ -522,6 +585,7 @@ class InscripcionService:
             exclude_id=existente.id if existente else None,
             validar_cupo=True,
         )
+        InscripcionService._validar_equipo_inscripcion(evento, equipo_id, validar_activo=True)
 
         if existente:
             numero_final = InscripcionService._normalizar_y_validar_numero(
@@ -538,6 +602,8 @@ class InscripcionService:
                 actualizar_observaciones=True,
                 categoria_id=categoria_id,
                 actualizar_categoria=True,
+                equipo_id=equipo_id,
+                actualizar_equipo=True,
             )
 
         numero_final = InscripcionService._normalizar_y_validar_numero(evento_id, numero_inscripcion)
@@ -548,6 +614,7 @@ class InscripcionService:
             estado=estado,
             observaciones=obs_limpia,
             categoria_id=categoria_id,
+            equipo_id=equipo_id,
         )
 
     @staticmethod
@@ -555,8 +622,10 @@ class InscripcionService:
                    estado: str = None, observaciones: str = None,
                    actualizar_observaciones: bool = False,
                    categoria_id: int = None,
-                   actualizar_categoria: bool = False) -> EventoParticipante:
-        """Actualizar estado, número, categoría u observaciones de una inscripción"""
+                   actualizar_categoria: bool = False,
+                   equipo_id: int = None,
+                   actualizar_equipo: bool = False) -> EventoParticipante:
+        """Actualizar estado, número, categoría, equipo u observaciones de una inscripción"""
         inscripcion = InscripcionRepository.get_by_id(inscripcion_id)
         if not inscripcion:
             raise ValidationError(f"No se encontró la inscripción con ID {inscripcion_id}")
@@ -585,6 +654,15 @@ class InscripcionService:
                 validar_cupo=quedo_activa,
             )
 
+        cambia_equipo = actualizar_equipo or equipo_id is not None
+        equipo_id_eff = equipo_id if cambia_equipo else inscripcion.equipo_id
+        if cambia_equipo or reactivada:
+            InscripcionService._validar_equipo_inscripcion(
+                inscripcion.evento,
+                equipo_id_eff,
+                validar_activo=(equipo_id_eff != inscripcion.equipo_id or reactivada),
+            )
+
         numero_final = None
         if numero_inscripcion is not None:
             numero_final = InscripcionService._normalizar_y_validar_numero(
@@ -606,6 +684,8 @@ class InscripcionService:
             actualizar_observaciones=actualizar_observaciones,
             categoria_id=categoria_id,
             actualizar_categoria=actualizar_categoria,
+            equipo_id=equipo_id,
+            actualizar_equipo=actualizar_equipo,
         )
 
     @staticmethod
@@ -1020,4 +1100,234 @@ class CategoriaEventoService:
             )
 
         return CategoriaEventoRepository.delete(categoria_id)
+
+
+class EquipoService:
+    """Servicio con lógica de negocio para Equipo / Club"""
+
+    @staticmethod
+    def obtener_todos():
+        """Obtener todos los equipos"""
+        return EquipoRepository.get_all()
+
+    @staticmethod
+    def obtener_activos():
+        """Obtener únicamente los equipos activos"""
+        return EquipoRepository.get_activos()
+
+    @staticmethod
+    def obtener_activos_por_deporte(deporte_id: int):
+        """Obtener equipos activos pertenecientes a un deporte"""
+        return EquipoRepository.get_activos_por_deporte(deporte_id)
+
+    @staticmethod
+    def obtener_filtrados(deporte_id: int = None, ciudad: str = None,
+                          activo: Optional[bool] = None):
+        """Obtener equipos filtrados por deporte, ciudad y/o estado activo"""
+        ciudad_limpia = ciudad.strip() if ciudad and ciudad.strip() else None
+        return EquipoRepository.get_filtrados(
+            deporte_id=deporte_id,
+            ciudad=ciudad_limpia,
+            activo=activo,
+        )
+
+    @staticmethod
+    def obtener_por_id(equipo_id: int) -> Optional[Equipo]:
+        """Obtener un equipo por su ID"""
+        return EquipoRepository.get_by_id(equipo_id)
+
+    @staticmethod
+    def contar_activos() -> int:
+        """Contar equipos activos"""
+        return EquipoRepository.count_activos()
+
+    @staticmethod
+    def _validar_texto_obligatorio(valor: Optional[str], mensaje: str) -> str:
+        texto = valor.strip() if valor else ''
+        if not texto:
+            raise ValidationError(mensaje)
+        return texto
+
+    @staticmethod
+    def _validar_nombre_unico(nombre: str, exclude_id: int = None) -> str:
+        nombre_limpio = EquipoService._validar_texto_obligatorio(
+            nombre,
+            "El nombre del equipo no puede estar vacío",
+        )
+        existente = EquipoRepository.get_by_nombre_ci(nombre_limpio, exclude_id=exclude_id)
+        if existente:
+            raise ValidationError(f"Ya existe un equipo con el nombre '{nombre_limpio}'")
+        return nombre_limpio
+
+    @staticmethod
+    def _normalizar_sigla(sigla: Optional[str]) -> Optional[str]:
+        if not sigla or not sigla.strip():
+            return None
+        sigla_limpia = sigla.strip().upper()
+        if len(sigla_limpia) > 15:
+            raise ValidationError("La sigla del equipo no puede superar los 15 caracteres")
+        return sigla_limpia
+
+    @staticmethod
+    def _limpiar_texto_opcional(valor: Optional[str]) -> Optional[str]:
+        return valor.strip() if valor and valor.strip() else None
+
+    @staticmethod
+    def crear(nombre: str, deporte_id: int, ciudad: str,
+              sigla: str = None, entrenador: str = None,
+              activo: bool = True, descripcion: str = None) -> Equipo:
+        """Crear un nuevo equipo validando unicidad y deporte"""
+        nombre_limpio = EquipoService._validar_nombre_unico(nombre)
+        ciudad_limpia = EquipoService._validar_texto_obligatorio(
+            ciudad,
+            "La ciudad del equipo no puede estar vacía",
+        )
+        deporte = DeporteRepository.get_by_id(deporte_id)
+        if not deporte:
+            raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
+
+        return EquipoRepository.create(
+            nombre=nombre_limpio,
+            deporte_id=deporte_id,
+            ciudad=ciudad_limpia,
+            sigla=EquipoService._normalizar_sigla(sigla),
+            entrenador=EquipoService._limpiar_texto_opcional(entrenador),
+            activo=bool(activo),
+            descripcion=EquipoService._limpiar_texto_opcional(descripcion),
+        )
+
+    @staticmethod
+    def actualizar(equipo_id: int, nombre: str = None,
+                   sigla: str = None, actualizar_sigla: bool = False,
+                   deporte_id: int = None, ciudad: str = None,
+                   entrenador: str = None, actualizar_entrenador: bool = False,
+                   activo: bool = None,
+                   descripcion: str = None,
+                   actualizar_descripcion: bool = False) -> Equipo:
+        """Actualizar un equipo existente protegiendo consistencia de deporte"""
+        equipo = EquipoRepository.get_by_id(equipo_id)
+        if not equipo:
+            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
+
+        if nombre is not None:
+            nombre = EquipoService._validar_nombre_unico(nombre, exclude_id=equipo_id)
+        if ciudad is not None:
+            ciudad = EquipoService._validar_texto_obligatorio(
+                ciudad,
+                "La ciudad del equipo no puede estar vacía",
+            )
+        if deporte_id is not None and deporte_id != equipo.deporte_id:
+            deporte = DeporteRepository.get_by_id(deporte_id)
+            if not deporte:
+                raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
+            inscripciones_otro_deporte = (
+                InscripcionRepository.get_by_equipo(equipo_id)
+                .exclude(evento__deporte_id=deporte_id)
+                .exists()
+            )
+            if inscripciones_otro_deporte:
+                raise ValidationError(
+                    f"No se puede cambiar el deporte del equipo '{equipo.nombre}' "
+                    "porque tiene inscripciones en eventos de otro deporte"
+                )
+
+        sigla_final = None
+        if actualizar_sigla or sigla is not None:
+            sigla_final = EquipoService._normalizar_sigla(sigla)
+            actualizar_sigla = True
+
+        entrenador_final = None
+        if actualizar_entrenador or entrenador is not None:
+            entrenador_final = EquipoService._limpiar_texto_opcional(entrenador)
+            actualizar_entrenador = True
+
+        desc_final = None
+        if actualizar_descripcion or descripcion is not None:
+            desc_final = EquipoService._limpiar_texto_opcional(descripcion)
+            actualizar_descripcion = True
+
+        return EquipoRepository.update(
+            equipo,
+            nombre=nombre,
+            sigla=sigla_final,
+            actualizar_sigla=actualizar_sigla,
+            deporte_id=deporte_id,
+            ciudad=ciudad,
+            entrenador=entrenador_final,
+            actualizar_entrenador=actualizar_entrenador,
+            activo=activo,
+            descripcion=desc_final,
+            actualizar_descripcion=actualizar_descripcion,
+        )
+
+    @staticmethod
+    def eliminar(equipo_id: int) -> bool:
+        """Eliminar un equipo validando que no tenga miembros ni inscripciones asociadas"""
+        equipo = EquipoRepository.get_by_id(equipo_id)
+        if not equipo:
+            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
+
+        if ParticipanteRepository.get_by_equipo(equipo_id).exists():
+            raise ValidationError(
+                f"No se puede eliminar el equipo '{equipo.nombre}' porque tiene miembros afiliados"
+            )
+        if InscripcionRepository.get_by_equipo(equipo_id).exists():
+            raise ValidationError(
+                f"No se puede eliminar el equipo '{equipo.nombre}' porque tiene inscripciones asociadas"
+            )
+
+        return EquipoRepository.delete(equipo_id)
+
+    @staticmethod
+    def agregar_miembro(equipo_id: int, participante_id: int) -> Participante:
+        """Afiliar un participante disponible a un equipo activo"""
+        equipo = EquipoRepository.get_by_id(equipo_id)
+        if not equipo:
+            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
+        if not equipo.activo:
+            raise ValidationError(
+                f"El equipo '{equipo.nombre}' está inactivo y no admite nuevos miembros"
+            )
+
+        participante = ParticipanteRepository.get_by_id(participante_id)
+        if not participante:
+            raise ValidationError(f"No se encontró el participante con ID {participante_id}")
+
+        if participante.equipo_id == equipo_id:
+            raise ValidationError(
+                f"El participante '{participante.nombre_completo}' ya pertenece a este equipo"
+            )
+        if participante.equipo_id is not None:
+            raise ValidationError(
+                f"El participante '{participante.nombre_completo}' ya pertenece al equipo "
+                f"'{participante.equipo.nombre}'; desvincúlelo primero o cámbielo desde su ficha"
+            )
+
+        return ParticipanteRepository.update(
+            participante,
+            equipo_id=equipo_id,
+            actualizar_equipo=True,
+        )
+
+    @staticmethod
+    def remover_miembro(equipo_id: int, participante_id: int) -> Participante:
+        """Desvincular un participante perteneciente al equipo"""
+        equipo = EquipoRepository.get_by_id(equipo_id)
+        if not equipo:
+            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
+
+        participante = ParticipanteRepository.get_by_id(participante_id)
+        if not participante:
+            raise ValidationError(f"No se encontró el participante con ID {participante_id}")
+
+        if participante.equipo_id != equipo_id:
+            raise ValidationError(
+                f"El participante '{participante.nombre_completo}' no pertenece al equipo '{equipo.nombre}'"
+            )
+
+        return ParticipanteRepository.update(
+            participante,
+            equipo_id=None,
+            actualizar_equipo=True,
+        )
 

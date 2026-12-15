@@ -7,6 +7,7 @@ from .models import (
     EventoParticipante,
     Sede,
     CategoriaEvento,
+    Equipo,
 )
 
 
@@ -64,15 +65,19 @@ class ParticipanteRepository:
     """Repositorio para operaciones de acceso a datos de Participante"""
 
     @staticmethod
+    def _base_queryset() -> QuerySet[Participante]:
+        return Participante.objects.select_related('equipo')
+
+    @staticmethod
     def get_all() -> QuerySet[Participante]:
         """Obtener todos los participantes"""
-        return Participante.objects.all()
+        return ParticipanteRepository._base_queryset().all()
 
     @staticmethod
     def get_by_id(participante_id: int) -> Optional[Participante]:
         """Obtener un participante por su ID"""
         try:
-            return Participante.objects.get(pk=participante_id)
+            return ParticipanteRepository._base_queryset().get(pk=participante_id)
         except Participante.DoesNotExist:
             return None
 
@@ -80,23 +85,31 @@ class ParticipanteRepository:
     def get_by_email(email: str) -> Optional[Participante]:
         """Obtener un participante por su email"""
         try:
-            return Participante.objects.get(email=email)
+            return ParticipanteRepository._base_queryset().get(email=email)
         except Participante.DoesNotExist:
             return None
 
     @staticmethod
-    def create(nombre: str, apellido: str, email: str, telefono: str = None) -> Participante:
+    def get_by_equipo(equipo_id: int) -> QuerySet[Participante]:
+        """Obtener participantes afiliados a un equipo"""
+        return ParticipanteRepository._base_queryset().filter(equipo_id=equipo_id)
+
+    @staticmethod
+    def create(nombre: str, apellido: str, email: str,
+               telefono: str = None, equipo_id: int = None) -> Participante:
         """Crear un nuevo participante"""
         return Participante.objects.create(
             nombre=nombre,
             apellido=apellido,
             email=email,
-            telefono=telefono
+            telefono=telefono,
+            equipo_id=equipo_id,
         )
 
     @staticmethod
     def update(participante: Participante, nombre: str = None, apellido: str = None,
-               email: str = None, telefono: str = None) -> Participante:
+               email: str = None, telefono: str = None,
+               equipo_id: int = None, actualizar_equipo: bool = False) -> Participante:
         """Actualizar un participante existente"""
         if nombre:
             participante.nombre = nombre
@@ -106,6 +119,8 @@ class ParticipanteRepository:
             participante.email = email
         if telefono is not None:
             participante.telefono = telefono
+        if actualizar_equipo or equipo_id is not None:
+            participante.equipo_id = equipo_id
         participante.save()
         return participante
 
@@ -261,6 +276,7 @@ class InscripcionRepository:
             'evento__deporte',
             'participante',
             'categoria',
+            'equipo',
         )
 
     @staticmethod
@@ -303,6 +319,11 @@ class InscripcionRepository:
     def get_by_categoria(categoria_id: int) -> QuerySet[EventoParticipante]:
         """Obtener inscripciones asociadas a una categoría"""
         return InscripcionRepository._base_queryset().filter(categoria_id=categoria_id)
+
+    @staticmethod
+    def get_by_equipo(equipo_id: int) -> QuerySet[EventoParticipante]:
+        """Obtener inscripciones asociadas a un equipo"""
+        return InscripcionRepository._base_queryset().filter(equipo_id=equipo_id)
 
     @staticmethod
     def get_by_evento_y_participante(evento_id: int, participante_id: int) -> Optional[EventoParticipante]:
@@ -363,12 +384,14 @@ class InscripcionRepository:
     @staticmethod
     def create(evento_id: int, participante_id: int, numero_inscripcion: str = None,
                estado: str = EventoParticipante.ESTADO_CONFIRMADA,
-               observaciones: str = None, categoria_id: int = None) -> EventoParticipante:
+               observaciones: str = None, categoria_id: int = None,
+               equipo_id: int = None) -> EventoParticipante:
         """Crear una nueva inscripción"""
         return EventoParticipante.objects.create(
             evento_id=evento_id,
             participante_id=participante_id,
             categoria_id=categoria_id,
+            equipo_id=equipo_id,
             numero_inscripcion=numero_inscripcion,
             estado=estado,
             observaciones=observaciones,
@@ -379,7 +402,9 @@ class InscripcionRepository:
                estado: str = None, observaciones: str = None,
                actualizar_observaciones: bool = False,
                categoria_id: int = None,
-               actualizar_categoria: bool = False) -> EventoParticipante:
+               actualizar_categoria: bool = False,
+               equipo_id: int = None,
+               actualizar_equipo: bool = False) -> EventoParticipante:
         """Actualizar una inscripción existente"""
         if numero_inscripcion is not None:
             inscripcion.numero_inscripcion = numero_inscripcion
@@ -389,6 +414,8 @@ class InscripcionRepository:
             inscripcion.observaciones = observaciones
         if actualizar_categoria or categoria_id is not None:
             inscripcion.categoria_id = categoria_id
+        if actualizar_equipo or equipo_id is not None:
+            inscripcion.equipo_id = equipo_id
         inscripcion.save()
         return inscripcion
 
@@ -605,5 +632,123 @@ class CategoriaEventoRepository:
             categoria.delete()
             return True
         except CategoriaEvento.DoesNotExist:
+            return False
+
+
+class EquipoRepository:
+    """Repositorio para operaciones de acceso a datos de Equipo / Club"""
+
+    @staticmethod
+    def _base_queryset() -> QuerySet[Equipo]:
+        return Equipo.objects.select_related('deporte').prefetch_related(
+            'miembros',
+            'inscripciones',
+        )
+
+    @staticmethod
+    def get_all() -> QuerySet[Equipo]:
+        """Obtener todos los equipos con deporte, miembros e inscripciones"""
+        return EquipoRepository._base_queryset().all()
+
+    @staticmethod
+    def get_activos() -> QuerySet[Equipo]:
+        """Obtener únicamente los equipos activos ordenados por nombre"""
+        return Equipo.objects.filter(activo=True).select_related('deporte').order_by('nombre')
+
+    @staticmethod
+    def get_activos_por_deporte(deporte_id: int) -> QuerySet[Equipo]:
+        """Obtener equipos activos pertenecientes a un deporte"""
+        return Equipo.objects.filter(
+            activo=True,
+            deporte_id=deporte_id,
+        ).select_related('deporte').order_by('nombre')
+
+    @staticmethod
+    def get_by_deporte(deporte_id: int) -> QuerySet[Equipo]:
+        """Obtener todos los equipos pertenecientes a un deporte"""
+        return EquipoRepository._base_queryset().filter(deporte_id=deporte_id)
+
+    @staticmethod
+    def get_filtrados(deporte_id: int = None, ciudad: str = None,
+                      activo: Optional[bool] = None) -> QuerySet[Equipo]:
+        """Obtener equipos filtrados por deporte, ciudad y/o estado activo"""
+        qs = EquipoRepository.get_all()
+        if deporte_id:
+            qs = qs.filter(deporte_id=deporte_id)
+        if ciudad:
+            qs = qs.filter(ciudad__icontains=ciudad)
+        if activo is not None:
+            qs = qs.filter(activo=activo)
+        return qs
+
+    @staticmethod
+    def get_by_id(equipo_id: int) -> Optional[Equipo]:
+        """Obtener un equipo por su ID"""
+        try:
+            return EquipoRepository._base_queryset().get(pk=equipo_id)
+        except Equipo.DoesNotExist:
+            return None
+
+    @staticmethod
+    def get_by_nombre_ci(nombre: str, exclude_id: int = None) -> Optional[Equipo]:
+        """Buscar un equipo por nombre sin distinguir mayúsculas/minúsculas"""
+        qs = Equipo.objects.filter(nombre__iexact=nombre)
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.first()
+
+    @staticmethod
+    def count_activos() -> int:
+        """Contar equipos activos"""
+        return Equipo.objects.filter(activo=True).count()
+
+    @staticmethod
+    def create(nombre: str, deporte_id: int, ciudad: str,
+               sigla: str = None, entrenador: str = None,
+               activo: bool = True, descripcion: str = None) -> Equipo:
+        """Crear un nuevo equipo"""
+        return Equipo.objects.create(
+            nombre=nombre,
+            sigla=sigla,
+            deporte_id=deporte_id,
+            ciudad=ciudad,
+            entrenador=entrenador,
+            activo=activo,
+            descripcion=descripcion,
+        )
+
+    @staticmethod
+    def update(equipo: Equipo, nombre: str = None,
+               sigla: str = None, actualizar_sigla: bool = False,
+               deporte_id: int = None, ciudad: str = None,
+               entrenador: str = None, actualizar_entrenador: bool = False,
+               activo: bool = None,
+               descripcion: str = None, actualizar_descripcion: bool = False) -> Equipo:
+        """Actualizar un equipo existente"""
+        if nombre is not None:
+            equipo.nombre = nombre
+        if actualizar_sigla or sigla is not None:
+            equipo.sigla = sigla
+        if deporte_id is not None:
+            equipo.deporte_id = deporte_id
+        if ciudad is not None:
+            equipo.ciudad = ciudad
+        if actualizar_entrenador or entrenador is not None:
+            equipo.entrenador = entrenador
+        if activo is not None:
+            equipo.activo = activo
+        if actualizar_descripcion or descripcion is not None:
+            equipo.descripcion = descripcion
+        equipo.save()
+        return equipo
+
+    @staticmethod
+    def delete(equipo_id: int) -> bool:
+        """Eliminar un equipo por su ID"""
+        try:
+            equipo = Equipo.objects.get(pk=equipo_id)
+            equipo.delete()
+            return True
+        except Equipo.DoesNotExist:
             return False
 
