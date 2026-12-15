@@ -48,5 +48,12 @@ urlpatterns = [
     path('sedes/<int:pk>/', views.SedeDetailView.as_view(), name='detalle_sede'),
     path('sedes/<int:pk>/editar/', views.SedeUpdateView.as_view(), name='editar_sede'),
     path('sedes/<int:pk>/eliminar/', views.SedeDeleteView.as_view(), name='eliminar_sede'),
+
+    # Categorías por Evento
+    path('categorias/', views.CategoriaEventoListView.as_view(), name='lista_categorias'),
+    path('categorias/crear/', views.CategoriaEventoCreateView.as_view(), name='crear_categoria'),
+    path('categorias/<int:pk>/', views.CategoriaEventoDetailView.as_view(), name='detalle_categoria'),
+    path('categorias/<int:pk>/editar/', views.CategoriaEventoUpdateView.as_view(), name='editar_categoria'),
+    path('categorias/<int:pk>/eliminar/', views.CategoriaEventoDeleteView.as_view(), name='eliminar_categoria'),
 ]
 

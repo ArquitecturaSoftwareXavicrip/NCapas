@@ -3,9 +3,21 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-from .models import Evento, EventoParticipante, Sede
-from .repositories import InscripcionRepository, EventoRepository, SedeRepository
-from .services import DeporteService, EventoService, ParticipanteService, InscripcionService, SedeService
+from .models import Evento, EventoParticipante, Sede, CategoriaEvento
+from .repositories import (
+    InscripcionRepository,
+    EventoRepository,
+    SedeRepository,
+    CategoriaEventoRepository,
+)
+from .services import (
+    DeporteService,
+    EventoService,
+    ParticipanteService,
+    InscripcionService,
+    SedeService,
+    CategoriaEventoService,
+)
 
 
 class BaseDatosTestMixin:
@@ -762,3 +774,381 @@ class SedeViewsTest(BaseDatosTestMixin, TestCase):
         )
         self.assertEqual(resp_del_ok.status_code, 200)
         self.assertIsNone(SedeService.obtener_por_id(sede_libre.id))
+
+
+class CategoriaEventoRepositoryTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias para CategoriaEventoRepository y soporte de categoría en InscripcionRepository."""
+
+    def test_crud_filtros_sumas_y_propiedades(self):
+        c1 = CategoriaEventoRepository.create(
+            evento_id=self.evento_sin_limite.id,
+            nombre='Sub-18 Masculino',
+            genero=CategoriaEvento.GENERO_MASCULINO,
+            edad_minima=15,
+            edad_maxima=18,
+            cupo_maximo=10,
+        )
+        c2 = CategoriaEventoRepository.create(
+            evento_id=self.evento_sin_limite.id,
+            nombre='Élite Libre',
+            genero=CategoriaEvento.GENERO_MIXTO,
+            edad_minima=19,
+            cupo_maximo=5,
+        )
+        c3 = CategoriaEventoRepository.create(
+            evento_id=self.evento_futuro.id,
+            nombre='Juvenil Femenino',
+            genero=CategoriaEvento.GENERO_FEMENINO,
+            edad_maxima=17,
+        )
+
+        self.assertEqual(CategoriaEventoRepository.get_all().count(), 3)
+        self.assertEqual(CategoriaEventoRepository.get_by_evento(self.evento_sin_limite.id).count(), 2)
+        self.assertEqual(
+            CategoriaEventoRepository.get_filtradas(
+                evento_id=self.evento_sin_limite.id,
+                genero=CategoriaEvento.GENERO_MASCULINO,
+            ).count(),
+            1,
+        )
+        self.assertIsNotNone(
+            CategoriaEventoRepository.get_by_evento_y_nombre_ci(
+                self.evento_sin_limite.id,
+                'sub-18 masculino',
+            )
+        )
+        self.assertIsNone(
+            CategoriaEventoRepository.get_by_evento_y_nombre_ci(
+                self.evento_sin_limite.id,
+                'sub-18 masculino',
+                exclude_id=c1.id,
+            )
+        )
+        self.assertEqual(CategoriaEventoRepository.sum_cupos_por_evento(self.evento_sin_limite.id), 15)
+        self.assertEqual(
+            CategoriaEventoRepository.sum_cupos_por_evento(
+                self.evento_sin_limite.id,
+                exclude_id=c1.id,
+            ),
+            5,
+        )
+
+        # Propiedades derivadas de rango etario e inscritos activos
+        self.assertEqual(c1.rango_edad_display, '15 - 18 años')
+        self.assertEqual(c2.rango_edad_display, 'Desde 19 años')
+        self.assertEqual(c3.rango_edad_display, 'Hasta 17 años')
+        c_libre = CategoriaEventoRepository.create(
+            evento_id=self.evento_futuro.id,
+            nombre='Abierta',
+        )
+        self.assertEqual(c_libre.rango_edad_display, 'Libre')
+
+        insc1 = InscripcionRepository.create(
+            evento_id=self.evento_sin_limite.id,
+            participante_id=self.p1.id,
+            categoria_id=c1.id,
+            estado=EventoParticipante.ESTADO_CONFIRMADA,
+        )
+        InscripcionRepository.create(
+            evento_id=self.evento_sin_limite.id,
+            participante_id=self.p2.id,
+            categoria_id=c1.id,
+            estado=EventoParticipante.ESTADO_CANCELADA,
+        )
+        self.assertEqual(InscripcionRepository.get_by_categoria(c1.id).count(), 2)
+        self.assertEqual(InscripcionRepository.count_activas_por_categoria(c1.id), 1)
+        self.assertEqual(
+            InscripcionRepository.count_activas_por_categoria(c1.id, exclude_id=insc1.id),
+            0,
+        )
+        c1_refrescada = CategoriaEventoRepository.get_by_id(c1.id)
+        self.assertEqual(c1_refrescada.inscritos_activos, 1)
+        self.assertEqual(c1_refrescada.cupos_disponibles, 9)
+        self.assertFalse(c1_refrescada.esta_llena)
+
+        CategoriaEventoRepository.update(c2, cupo_maximo=8, actualizar_cupo=True)
+        self.assertEqual(CategoriaEventoRepository.get_by_id(c2.id).cupo_maximo, 8)
+        self.assertTrue(CategoriaEventoRepository.delete(c_libre.id))
+        self.assertFalse(CategoriaEventoRepository.delete(c_libre.id))
+
+
+class CategoriaEventoServiceTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias de reglas de negocio para CategoriaEventoService, EventoService e InscripcionService."""
+
+    def test_validaciones_creacion_edicion_y_eventos_pasados(self):
+        cat = CategoriaEventoService.crear(
+            evento_id=self.evento_sin_limite.id,
+            nombre='  Sub-20  ',
+            genero=CategoriaEvento.GENERO_MIXTO,
+            edad_minima=16,
+            edad_maxima=20,
+            cupo_maximo=5,
+            descripcion='  Categoría juvenil  ',
+        )
+        self.assertEqual(cat.nombre, 'Sub-20')
+
+        # Nombre duplicado case-insensitive dentro del mismo evento falla
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.crear(
+                evento_id=self.evento_sin_limite.id,
+                nombre='sub-20',
+            )
+
+        # Mismo nombre en otro evento sí está permitido
+        cat_otro = CategoriaEventoService.crear(
+            evento_id=self.evento_futuro.id,
+            nombre='sub-20',
+            cupo_maximo=2,
+        )
+        self.assertEqual(cat_otro.evento_id, self.evento_futuro.id)
+
+        # Edad máxima menor que edad mínima falla; edades <= 0 o género inválido fallan
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.crear(
+                evento_id=self.evento_sin_limite.id,
+                nombre='Inválida Edad',
+                edad_minima=20,
+                edad_maxima=15,
+            )
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.crear(
+                evento_id=self.evento_sin_limite.id,
+                nombre='Inválida Cero',
+                edad_minima=0,
+            )
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.crear(
+                evento_id=self.evento_sin_limite.id,
+                nombre='Inválido Género',
+                genero='OTRO',
+            )
+
+        # Bloqueo total sobre eventos pasados
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.crear(
+                evento_id=self.evento_pasado.id,
+                nombre='Categoría Pasada',
+            )
+        cat_pasada = CategoriaEventoRepository.create(
+            evento_id=self.evento_pasado.id,
+            nombre='Histórica',
+        )
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.actualizar(cat_pasada.id, nombre='Editada')
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.eliminar(cat_pasada.id)
+
+    def test_coherencia_cupos_inscripciones_y_eliminacion(self):
+        # self.evento_futuro tiene cupo_maximo = 2
+        c1 = CategoriaEventoService.crear(
+            evento_id=self.evento_futuro.id,
+            nombre='Grupo A',
+            cupo_maximo=1,
+        )
+        c2 = CategoriaEventoService.crear(
+            evento_id=self.evento_futuro.id,
+            nombre='Grupo B',
+            cupo_maximo=1,
+        )
+        # Crear otra categoría que exceda suma vs cupo_maximo del evento falla
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.crear(
+                evento_id=self.evento_futuro.id,
+                nombre='Grupo C',
+                cupo_maximo=1,
+            )
+        # Reducir cupo del evento por debajo de la suma de categorías falla
+        with self.assertRaises(ValidationError):
+            EventoService.actualizar(self.evento_futuro.id, cupo_maximo=1, actualizar_cupo=True)
+
+        # Inscribir con categoría de otro evento falla
+        cat_otro_ev = CategoriaEventoService.crear(
+            evento_id=self.evento_sin_limite.id,
+            nombre='Categoría Externa',
+            cupo_maximo=5,
+        )
+        with self.assertRaises(ValidationError):
+            InscripcionService.crear(
+                evento_id=self.evento_futuro.id,
+                participante_id=self.p1.id,
+                categoria_id=cat_otro_ev.id,
+            )
+
+        # Inscribir en Grupo A llena su cupo (=1)
+        insc1 = InscripcionService.crear(
+            evento_id=self.evento_futuro.id,
+            participante_id=self.p1.id,
+            categoria_id=c1.id,
+        )
+        with self.assertRaises(ValidationError):
+            InscripcionService.crear(
+                evento_id=self.evento_futuro.id,
+                participante_id=self.p2.id,
+                categoria_id=c1.id,
+            )
+
+        # No se puede eliminar c1 con inscripciones ni reducir su cupo por debajo de 1
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.eliminar(c1.id)
+
+        # Cancelar insc1 libera cupo en c1; cambiar c2 a cupo 2 supera cupo del evento
+        InscripcionService.cambiar_estado(insc1.id, EventoParticipante.ESTADO_CANCELADA)
+        with self.assertRaises(ValidationError):
+            CategoriaEventoService.actualizar(c2.id, cupo_maximo=2, actualizar_cupo=True)
+
+        # Nueva inscripción en c1 tras cancelación funciona; p3 se inscribe en c2
+        insc2 = InscripcionService.crear(
+            evento_id=self.evento_futuro.id,
+            participante_id=self.p2.id,
+            categoria_id=c1.id,
+        )
+        # Intentar cambiar insc2 a una categoría llena falla
+        InscripcionService.crear(
+            evento_id=self.evento_futuro.id,
+            participante_id=self.p3.id,
+            categoria_id=c2.id,
+        )
+        with self.assertRaises(ValidationError):
+            InscripcionService.actualizar(
+                insc2.id,
+                categoria_id=c2.id,
+                actualizar_categoria=True,
+            )
+
+        # Categoría sin inscripciones sí se puede eliminar
+        c_vacia = CategoriaEventoService.crear(
+            evento_id=self.evento_sin_limite.id,
+            nombre='Libre Sin Uso',
+        )
+        self.assertTrue(CategoriaEventoService.eliminar(c_vacia.id))
+
+
+class CategoriaEventoViewsTest(BaseDatosTestMixin, TestCase):
+    """Pruebas de integración HTTP (vistas + templates + rutas) para Categorías por Evento."""
+
+    def test_flujo_completo_categorias_e_inscripcion_por_vistas(self):
+        # Crear categoría con preselección de evento (?evento=)
+        url_crear = f"{reverse('eventos:crear_categoria')}?evento={self.evento_sin_limite.id}"
+        resp_get = self.client.get(url_crear)
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertEqual(resp_get.context['form'].initial.get('evento'), self.evento_sin_limite.id)
+
+        # Enviar rango de edades inválido debe re-renderizar con error sin crear
+        resp_bad = self.client.post(
+            reverse('eventos:crear_categoria'),
+            {
+                'evento': self.evento_sin_limite.id,
+                'nombre': 'Inválida',
+                'genero': CategoriaEvento.GENERO_MIXTO,
+                'edad_minima': '25',
+                'edad_maxima': '18',
+                'cupo_maximo': '10',
+                'descripcion': '',
+            },
+        )
+        self.assertEqual(resp_bad.status_code, 200)
+        self.assertIsNone(
+            CategoriaEventoRepository.get_by_evento_y_nombre_ci(self.evento_sin_limite.id, 'Inválida')
+        )
+
+        # Crear categoría válida
+        resp_post = self.client.post(
+            reverse('eventos:crear_categoria'),
+            {
+                'evento': self.evento_sin_limite.id,
+                'nombre': 'Senior Mixto',
+                'genero': CategoriaEvento.GENERO_MIXTO,
+                'edad_minima': '18',
+                'edad_maxima': '35',
+                'cupo_maximo': '4',
+                'descripcion': 'Categoría principal',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_post.status_code, 200)
+        self.assertContains(resp_post, 'Senior Mixto')
+
+        categoria = CategoriaEventoRepository.get_by_evento_y_nombre_ci(
+            self.evento_sin_limite.id,
+            'Senior Mixto',
+        )
+        self.assertIsNotNone(categoria)
+
+        # Listado y filtros GET
+        resp_lista = self.client.get(
+            f"{reverse('eventos:lista_categorias')}?evento={self.evento_sin_limite.id}&genero=MIXTO"
+        )
+        self.assertEqual(resp_lista.status_code, 200)
+        self.assertContains(resp_lista, 'Senior Mixto')
+
+        # Editar categoría
+        resp_edit = self.client.post(
+            reverse('eventos:editar_categoria', args=[categoria.id]),
+            {
+                'evento': self.evento_sin_limite.id,
+                'nombre': 'Senior Mixto Pro',
+                'genero': CategoriaEvento.GENERO_MIXTO,
+                'edad_minima': '20',
+                'edad_maxima': '40',
+                'cupo_maximo': '6',
+                'descripcion': 'Actualizada',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertContains(resp_edit, 'Senior Mixto Pro')
+
+        # Inscripción rápida desde detalle del evento seleccionando categoría
+        resp_rapida = self.client.post(
+            reverse('eventos:inscribir_en_evento', args=[self.evento_sin_limite.id]),
+            {
+                'participante': self.p1.id,
+                'categoria': categoria.id,
+                'numero_inscripcion': 'CAT-001',
+                'observaciones': 'Por vista rápida',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_rapida.status_code, 200)
+        self.assertContains(resp_rapida, 'Senior Mixto Pro')
+
+        # Detalle de categoría, listado/detalle de inscripciones y participante muestran categoría
+        resp_det_cat = self.client.get(reverse('eventos:detalle_categoria', args=[categoria.id]))
+        self.assertEqual(resp_det_cat.status_code, 200)
+        self.assertContains(resp_det_cat, self.p1.nombre_completo)
+
+        inscripcion = InscripcionRepository.get_by_evento_y_participante(
+            self.evento_sin_limite.id,
+            self.p1.id,
+        )
+        resp_det_insc = self.client.get(reverse('eventos:detalle_inscripcion', args=[inscripcion.id]))
+        self.assertEqual(resp_det_insc.status_code, 200)
+        self.assertContains(resp_det_insc, 'Senior Mixto Pro')
+
+        resp_lista_insc = self.client.get(reverse('eventos:lista_inscripciones'))
+        self.assertEqual(resp_lista_insc.status_code, 200)
+        self.assertContains(resp_lista_insc, 'Senior Mixto Pro')
+
+        resp_det_part = self.client.get(reverse('eventos:detalle_participante', args=[self.p1.id]))
+        self.assertEqual(resp_det_part.status_code, 200)
+        self.assertContains(resp_det_part, 'Senior Mixto Pro')
+
+        # CategoriaEventoDeleteView.form_valid() bloquea si hay inscripciones
+        resp_del_block = self.client.post(
+            reverse('eventos:eliminar_categoria', args=[categoria.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_block.status_code, 200)
+        self.assertIsNotNone(CategoriaEventoService.obtener_por_id(categoria.id))
+
+        # Crear categoría sin inscripciones y eliminarla correctamente
+        cat_libre = CategoriaEventoService.crear(
+            evento_id=self.evento_sin_limite.id,
+            nombre='Temporal Eliminable',
+        )
+        resp_del_ok = self.client.post(
+            reverse('eventos:eliminar_categoria', args=[cat_libre.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_ok.status_code, 200)
+        self.assertIsNone(CategoriaEventoService.obtener_por_id(cat_libre.id))

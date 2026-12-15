@@ -58,6 +58,7 @@
                 <th>Número</th>
                 <th>Participante</th>
                 <th>Evento</th>
+                <th>Categoría</th>
                 <th>Deporte</th>
                 <th>Fecha Inscripción</th>
                 <th>Estado</th>
@@ -77,6 +78,15 @@
                     <a href="{% url 'eventos:detalle_evento' inscripcion.evento.pk %}">
                         {{ inscripcion.evento.nombre }}
                     </a>
+                </td>
+                <td>
+                    {% if inscripcion.categoria %}
+                        <a href="{% url 'eventos:detalle_categoria' inscripcion.categoria.pk %}">
+                            {{ inscripcion.categoria.nombre }}
+                        </a>
+                    {% else %}
+                        Sin categoría
+                    {% endif %}
                 </td>
                 <td>{{ inscripcion.evento.deporte.nombre }}</td>
                 <td>{{ inscripcion.fecha_inscripcion|date:"d/m/Y H:i" }}</td>

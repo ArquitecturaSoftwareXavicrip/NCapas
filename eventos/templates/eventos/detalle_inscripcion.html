@@ -25,6 +25,16 @@
                     <a href="{% url 'eventos:detalle_evento' inscripcion.evento.pk %}">{{ inscripcion.evento.nombre }}</a>
                     ({{ inscripcion.evento.deporte.nombre }})
                 </p>
+                <p>
+                    <strong>Categoría:</strong>
+                    {% if inscripcion.categoria %}
+                        <a href="{% url 'eventos:detalle_categoria' inscripcion.categoria.pk %}">
+                            {{ inscripcion.categoria.nombre }}
+                        </a>
+                    {% else %}
+                        Sin categoría
+                    {% endif %}
+                </p>
                 <p><strong>Fecha del Evento:</strong> {{ inscripcion.evento.fecha|date:"d/m/Y H:i" }}</p>
                 <p>
                     <strong>Participante:</strong>

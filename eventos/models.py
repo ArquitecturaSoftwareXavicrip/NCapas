@@ -152,6 +152,85 @@ class Evento(models.Model):
         return self.fecha < timezone.now()
 
 
+class CategoriaEvento(models.Model):
+    """Categoría competitiva asociada a un evento deportivo."""
+    GENERO_MIXTO = 'MIXTO'
+    GENERO_MASCULINO = 'MASCULINO'
+    GENERO_FEMENINO = 'FEMENINO'
+    GENEROS = [
+        (GENERO_MIXTO, 'Mixto'),
+        (GENERO_MASCULINO, 'Masculino'),
+        (GENERO_FEMENINO, 'Femenino'),
+    ]
+
+    evento = models.ForeignKey(
+        Evento,
+        on_delete=models.CASCADE,
+        related_name='categorias',
+        verbose_name="Evento"
+    )
+    nombre = models.CharField(max_length=100, verbose_name="Nombre")
+    genero = models.CharField(
+        max_length=20,
+        choices=GENEROS,
+        default=GENERO_MIXTO,
+        verbose_name="Género"
+    )
+    edad_minima = models.PositiveIntegerField(
+        blank=True,
+        null=True,
+        verbose_name="Edad Mínima"
+    )
+    edad_maxima = models.PositiveIntegerField(
+        blank=True,
+        null=True,
+        verbose_name="Edad Máxima"
+    )
+    cupo_maximo = models.PositiveIntegerField(
+        blank=True,
+        null=True,
+        verbose_name="Cupo Máximo"
+    )
+    descripcion = models.TextField(blank=True, null=True, verbose_name="Descripción")
+    fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
+
+    class Meta:
+        verbose_name = "Categoría de Evento"
+        verbose_name_plural = "Categorías de Evento"
+        unique_together = ['evento', 'nombre']
+        ordering = ['evento', 'nombre']
+
+    def __str__(self):
+        return f"{self.nombre} ({self.evento.nombre})"
+
+    @property
+    def inscritos_activos(self) -> int:
+        return sum(
+            1 for insc in self.inscripciones.all()
+            if insc.estado in EventoParticipante.ESTADOS_ACTIVOS
+        )
+
+    @property
+    def cupos_disponibles(self):
+        if self.cupo_maximo is None:
+            return None
+        return max(self.cupo_maximo - self.inscritos_activos, 0)
+
+    @property
+    def esta_llena(self) -> bool:
+        return self.cupo_maximo is not None and self.inscritos_activos >= self.cupo_maximo
+
+    @property
+    def rango_edad_display(self) -> str:
+        if self.edad_minima is not None and self.edad_maxima is not None:
+            return f"{self.edad_minima} - {self.edad_maxima} años"
+        if self.edad_minima is not None:
+            return f"Desde {self.edad_minima} años"
+        if self.edad_maxima is not None:
+            return f"Hasta {self.edad_maxima} años"
+        return "Libre"
+
+
 class EventoParticipante(models.Model):
     """Modelo intermedio para la relación Many-to-Many entre Evento y Participante"""
     ESTADO_PENDIENTE = 'PENDIENTE'
@@ -175,6 +254,14 @@ class EventoParticipante(models.Model):
         on_delete=models.CASCADE,
         related_name='inscripciones',
         verbose_name="Participante"
+    )
+    categoria = models.ForeignKey(
+        CategoriaEvento,
+        on_delete=models.PROTECT,
+        related_name='inscripciones',
+        blank=True,
+        null=True,
+        verbose_name="Categoría"
     )
     fecha_inscripcion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Inscripción")
     numero_inscripcion = models.CharField(

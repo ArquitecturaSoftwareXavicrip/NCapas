@@ -1,6 +1,13 @@
 from typing import Optional
-from django.db.models import QuerySet
-from .models import Deporte, Evento, Participante, EventoParticipante, Sede
+from django.db.models import QuerySet, Sum
+from .models import (
+    Deporte,
+    Evento,
+    Participante,
+    EventoParticipante,
+    Sede,
+    CategoriaEvento,
+)
 
 
 class DeporteRepository:
@@ -253,6 +260,7 @@ class InscripcionRepository:
             'evento',
             'evento__deporte',
             'participante',
+            'categoria',
         )
 
     @staticmethod
@@ -290,6 +298,11 @@ class InscripcionRepository:
     def get_by_participante(participante_id: int) -> QuerySet[EventoParticipante]:
         """Obtener inscripciones de un participante"""
         return InscripcionRepository._base_queryset().filter(participante_id=participante_id)
+
+    @staticmethod
+    def get_by_categoria(categoria_id: int) -> QuerySet[EventoParticipante]:
+        """Obtener inscripciones asociadas a una categoría"""
+        return InscripcionRepository._base_queryset().filter(categoria_id=categoria_id)
 
     @staticmethod
     def get_by_evento_y_participante(evento_id: int, participante_id: int) -> Optional[EventoParticipante]:
@@ -330,6 +343,17 @@ class InscripcionRepository:
         ).count()
 
     @staticmethod
+    def count_activas_por_categoria(categoria_id: int, exclude_id: int = None) -> int:
+        """Contar inscripciones activas (Pendiente/Confirmada) en una categoría"""
+        qs = EventoParticipante.objects.filter(
+            categoria_id=categoria_id,
+            estado__in=EventoParticipante.ESTADOS_ACTIVOS,
+        )
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.count()
+
+    @staticmethod
     def count_activas_totales() -> int:
         """Contar total de inscripciones activas en el sistema"""
         return EventoParticipante.objects.filter(
@@ -339,11 +363,12 @@ class InscripcionRepository:
     @staticmethod
     def create(evento_id: int, participante_id: int, numero_inscripcion: str = None,
                estado: str = EventoParticipante.ESTADO_CONFIRMADA,
-               observaciones: str = None) -> EventoParticipante:
+               observaciones: str = None, categoria_id: int = None) -> EventoParticipante:
         """Crear una nueva inscripción"""
         return EventoParticipante.objects.create(
             evento_id=evento_id,
             participante_id=participante_id,
+            categoria_id=categoria_id,
             numero_inscripcion=numero_inscripcion,
             estado=estado,
             observaciones=observaciones,
@@ -352,7 +377,9 @@ class InscripcionRepository:
     @staticmethod
     def update(inscripcion: EventoParticipante, numero_inscripcion: str = None,
                estado: str = None, observaciones: str = None,
-               actualizar_observaciones: bool = False) -> EventoParticipante:
+               actualizar_observaciones: bool = False,
+               categoria_id: int = None,
+               actualizar_categoria: bool = False) -> EventoParticipante:
         """Actualizar una inscripción existente"""
         if numero_inscripcion is not None:
             inscripcion.numero_inscripcion = numero_inscripcion
@@ -360,6 +387,8 @@ class InscripcionRepository:
             inscripcion.estado = estado
         if actualizar_observaciones or observaciones is not None:
             inscripcion.observaciones = observaciones
+        if actualizar_categoria or categoria_id is not None:
+            inscripcion.categoria_id = categoria_id
         inscripcion.save()
         return inscripcion
 
@@ -468,5 +497,113 @@ class SedeRepository:
             sede.delete()
             return True
         except Sede.DoesNotExist:
+            return False
+
+
+class CategoriaEventoRepository:
+    """Repositorio para operaciones de acceso a datos de CategoriaEvento"""
+
+    @staticmethod
+    def _base_queryset() -> QuerySet[CategoriaEvento]:
+        return CategoriaEvento.objects.select_related(
+            'evento',
+            'evento__deporte',
+        ).prefetch_related('inscripciones')
+
+    @staticmethod
+    def get_all() -> QuerySet[CategoriaEvento]:
+        """Obtener todas las categorías con sus eventos e inscripciones precargadas"""
+        return CategoriaEventoRepository._base_queryset().all()
+
+    @staticmethod
+    def get_filtradas(evento_id: int = None, genero: str = None) -> QuerySet[CategoriaEvento]:
+        """Obtener categorías filtradas por evento y/o género"""
+        qs = CategoriaEventoRepository.get_all()
+        if evento_id:
+            qs = qs.filter(evento_id=evento_id)
+        if genero:
+            qs = qs.filter(genero=genero)
+        return qs
+
+    @staticmethod
+    def get_by_id(categoria_id: int) -> Optional[CategoriaEvento]:
+        """Obtener una categoría por su ID"""
+        try:
+            return CategoriaEventoRepository._base_queryset().get(pk=categoria_id)
+        except CategoriaEvento.DoesNotExist:
+            return None
+
+    @staticmethod
+    def get_by_evento(evento_id: int) -> QuerySet[CategoriaEvento]:
+        """Obtener categorías pertenecientes a un evento"""
+        return CategoriaEventoRepository._base_queryset().filter(evento_id=evento_id)
+
+    @staticmethod
+    def get_by_evento_y_nombre_ci(evento_id: int, nombre: str,
+                                  exclude_id: int = None) -> Optional[CategoriaEvento]:
+        """Buscar categoría por evento y nombre sin distinguir mayúsculas/minúsculas"""
+        qs = CategoriaEvento.objects.filter(evento_id=evento_id, nombre__iexact=nombre)
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.first()
+
+    @staticmethod
+    def sum_cupos_por_evento(evento_id: int, exclude_id: int = None) -> int:
+        """Sumar el cupo máximo definido de las categorías de un evento"""
+        qs = CategoriaEvento.objects.filter(
+            evento_id=evento_id,
+            cupo_maximo__isnull=False,
+        )
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.aggregate(total=Sum('cupo_maximo'))['total'] or 0
+
+    @staticmethod
+    def create(evento_id: int, nombre: str,
+               genero: str = CategoriaEvento.GENERO_MIXTO,
+               edad_minima: int = None, edad_maxima: int = None,
+               cupo_maximo: int = None, descripcion: str = None) -> CategoriaEvento:
+        """Crear una nueva categoría de evento"""
+        return CategoriaEvento.objects.create(
+            evento_id=evento_id,
+            nombre=nombre,
+            genero=genero,
+            edad_minima=edad_minima,
+            edad_maxima=edad_maxima,
+            cupo_maximo=cupo_maximo,
+            descripcion=descripcion,
+        )
+
+    @staticmethod
+    def update(categoria: CategoriaEvento, nombre: str = None,
+               genero: str = None, edad_minima: int = None,
+               actualizar_edad_minima: bool = False, edad_maxima: int = None,
+               actualizar_edad_maxima: bool = False, cupo_maximo: int = None,
+               actualizar_cupo: bool = False, descripcion: str = None,
+               actualizar_descripcion: bool = False) -> CategoriaEvento:
+        """Actualizar una categoría de evento existente"""
+        if nombre is not None:
+            categoria.nombre = nombre
+        if genero is not None:
+            categoria.genero = genero
+        if actualizar_edad_minima or edad_minima is not None:
+            categoria.edad_minima = edad_minima
+        if actualizar_edad_maxima or edad_maxima is not None:
+            categoria.edad_maxima = edad_maxima
+        if actualizar_cupo or cupo_maximo is not None:
+            categoria.cupo_maximo = cupo_maximo
+        if actualizar_descripcion or descripcion is not None:
+            categoria.descripcion = descripcion
+        categoria.save()
+        return categoria
+
+    @staticmethod
+    def delete(categoria_id: int) -> bool:
+        """Eliminar una categoría por su ID"""
+        try:
+            categoria = CategoriaEvento.objects.get(pk=categoria_id)
+            categoria.delete()
+            return True
+        except CategoriaEvento.DoesNotExist:
             return False
 
