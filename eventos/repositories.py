@@ -8,6 +8,8 @@ from .models import (
     Sede,
     CategoriaEvento,
     Equipo,
+    Arbitro,
+    EventoArbitro,
 )
 
 
@@ -750,5 +752,214 @@ class EquipoRepository:
             equipo.delete()
             return True
         except Equipo.DoesNotExist:
+            return False
+
+
+class ArbitroRepository:
+    """Repositorio para operaciones de acceso a datos de Arbitro"""
+
+    @staticmethod
+    def _base_queryset() -> QuerySet[Arbitro]:
+        return Arbitro.objects.select_related('deporte').prefetch_related('asignaciones')
+
+    @staticmethod
+    def get_all() -> QuerySet[Arbitro]:
+        """Obtener todos los árbitros con deporte y asignaciones precargadas"""
+        return ArbitroRepository._base_queryset().all()
+
+    @staticmethod
+    def get_disponibles() -> QuerySet[Arbitro]:
+        """Obtener únicamente los árbitros disponibles"""
+        return Arbitro.objects.filter(disponible=True).select_related('deporte').order_by(
+            'apellido', 'nombre'
+        )
+
+    @staticmethod
+    def get_disponibles_por_deporte(deporte_id: int) -> QuerySet[Arbitro]:
+        """Obtener árbitros disponibles pertenecientes a un deporte"""
+        return Arbitro.objects.filter(
+            disponible=True,
+            deporte_id=deporte_id,
+        ).select_related('deporte').order_by('apellido', 'nombre')
+
+    @staticmethod
+    def get_by_deporte(deporte_id: int) -> QuerySet[Arbitro]:
+        """Obtener todos los árbitros asociados a un deporte"""
+        return ArbitroRepository._base_queryset().filter(deporte_id=deporte_id)
+
+    @staticmethod
+    def get_filtrados(deporte_id: int = None, nivel: str = None,
+                      disponible: Optional[bool] = None) -> QuerySet[Arbitro]:
+        """Obtener árbitros filtrados por deporte, nivel y/o disponibilidad"""
+        qs = ArbitroRepository.get_all()
+        if deporte_id:
+            qs = qs.filter(deporte_id=deporte_id)
+        if nivel:
+            qs = qs.filter(nivel=nivel)
+        if disponible is not None:
+            qs = qs.filter(disponible=disponible)
+        return qs
+
+    @staticmethod
+    def get_by_id(arbitro_id: int) -> Optional[Arbitro]:
+        """Obtener un árbitro por su ID"""
+        try:
+            return ArbitroRepository._base_queryset().get(pk=arbitro_id)
+        except Arbitro.DoesNotExist:
+            return None
+
+    @staticmethod
+    def get_by_email_ci(email: str, exclude_id: int = None) -> Optional[Arbitro]:
+        """Buscar un árbitro por email sin distinguir mayúsculas/minúsculas"""
+        qs = Arbitro.objects.filter(email__iexact=email)
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.first()
+
+    @staticmethod
+    def get_by_licencia_ci(licencia: str, exclude_id: int = None) -> Optional[Arbitro]:
+        """Buscar un árbitro por licencia sin distinguir mayúsculas/minúsculas"""
+        qs = Arbitro.objects.filter(licencia__iexact=licencia)
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.first()
+
+    @staticmethod
+    def count_disponibles() -> int:
+        """Contar árbitros disponibles"""
+        return Arbitro.objects.filter(disponible=True).count()
+
+    @staticmethod
+    def create(nombre: str, apellido: str, email: str, licencia: str,
+               deporte_id: int, nivel: str = Arbitro.NIVEL_LOCAL,
+               telefono: str = None, disponible: bool = True,
+               observaciones: str = None) -> Arbitro:
+        """Crear un nuevo árbitro"""
+        return Arbitro.objects.create(
+            nombre=nombre,
+            apellido=apellido,
+            email=email,
+            telefono=telefono,
+            licencia=licencia,
+            nivel=nivel,
+            deporte_id=deporte_id,
+            disponible=disponible,
+            observaciones=observaciones,
+        )
+
+    @staticmethod
+    def update(arbitro: Arbitro, nombre: str = None, apellido: str = None,
+               email: str = None, telefono: str = None,
+               actualizar_telefono: bool = False, licencia: str = None,
+               nivel: str = None, deporte_id: int = None,
+               disponible: bool = None, observaciones: str = None,
+               actualizar_observaciones: bool = False) -> Arbitro:
+        """Actualizar un árbitro existente"""
+        if nombre is not None:
+            arbitro.nombre = nombre
+        if apellido is not None:
+            arbitro.apellido = apellido
+        if email is not None:
+            arbitro.email = email
+        if actualizar_telefono or telefono is not None:
+            arbitro.telefono = telefono
+        if licencia is not None:
+            arbitro.licencia = licencia
+        if nivel is not None:
+            arbitro.nivel = nivel
+        if deporte_id is not None:
+            arbitro.deporte_id = deporte_id
+        if disponible is not None:
+            arbitro.disponible = disponible
+        if actualizar_observaciones or observaciones is not None:
+            arbitro.observaciones = observaciones
+        arbitro.save()
+        return arbitro
+
+    @staticmethod
+    def delete(arbitro_id: int) -> bool:
+        """Eliminar un árbitro por su ID"""
+        try:
+            arbitro = Arbitro.objects.get(pk=arbitro_id)
+            arbitro.delete()
+            return True
+        except Arbitro.DoesNotExist:
+            return False
+
+
+class AsignacionArbitroRepository:
+    """Repositorio para operaciones de acceso a datos de EventoArbitro"""
+
+    @staticmethod
+    def _base_queryset() -> QuerySet[EventoArbitro]:
+        return EventoArbitro.objects.select_related(
+            'evento',
+            'evento__deporte',
+            'arbitro',
+            'arbitro__deporte',
+        )
+
+    @staticmethod
+    def get_by_id(asignacion_id: int) -> Optional[EventoArbitro]:
+        """Obtener una asignación arbitral por su ID"""
+        try:
+            return AsignacionArbitroRepository._base_queryset().get(pk=asignacion_id)
+        except EventoArbitro.DoesNotExist:
+            return None
+
+    @staticmethod
+    def get_by_evento(evento_id: int) -> QuerySet[EventoArbitro]:
+        """Obtener asignaciones arbitrales de un evento"""
+        return AsignacionArbitroRepository._base_queryset().filter(evento_id=evento_id)
+
+    @staticmethod
+    def get_by_arbitro(arbitro_id: int) -> QuerySet[EventoArbitro]:
+        """Obtener asignaciones arbitrales de un árbitro"""
+        return AsignacionArbitroRepository._base_queryset().filter(arbitro_id=arbitro_id)
+
+    @staticmethod
+    def get_by_evento_y_arbitro(evento_id: int, arbitro_id: int) -> Optional[EventoArbitro]:
+        """Buscar asignación de un árbitro en un evento"""
+        return AsignacionArbitroRepository._base_queryset().filter(
+            evento_id=evento_id,
+            arbitro_id=arbitro_id,
+        ).first()
+
+    @staticmethod
+    def existe_principal_en_evento(evento_id: int) -> bool:
+        """Verificar si el evento ya tiene un Árbitro Principal asignado"""
+        return EventoArbitro.objects.filter(
+            evento_id=evento_id,
+            rol=EventoArbitro.ROL_PRINCIPAL,
+        ).exists()
+
+    @staticmethod
+    def existe_conflicto_horario(arbitro_id: int, fecha, exclude_evento_id: int = None) -> bool:
+        """Verificar si el árbitro ya está asignado a otro evento en la misma fecha y hora"""
+        qs = EventoArbitro.objects.filter(arbitro_id=arbitro_id, evento__fecha=fecha)
+        if exclude_evento_id is not None:
+            qs = qs.exclude(evento_id=exclude_evento_id)
+        return qs.exists()
+
+    @staticmethod
+    def create(evento_id: int, arbitro_id: int,
+               rol: str = EventoArbitro.ROL_PRINCIPAL,
+               observaciones: str = None) -> EventoArbitro:
+        """Crear una nueva asignación arbitral en un evento"""
+        return EventoArbitro.objects.create(
+            evento_id=evento_id,
+            arbitro_id=arbitro_id,
+            rol=rol,
+            observaciones=observaciones,
+        )
+
+    @staticmethod
+    def delete(asignacion_id: int) -> bool:
+        """Eliminar una asignación arbitral por su ID"""
+        try:
+            asignacion = EventoArbitro.objects.get(pk=asignacion_id)
+            asignacion.delete()
+            return True
+        except EventoArbitro.DoesNotExist:
             return False
 

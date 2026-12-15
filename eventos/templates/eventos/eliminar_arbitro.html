@@ -1,0 +1,33 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Eliminar Árbitro - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 mx-auto">
+        <div class="card">
+            <div class="card-body">
+                <h2 class="card-title">¿Está seguro de eliminar este árbitro?</h2>
+                {% if arbitro %}
+                <p class="card-text">
+                    <strong>Nombre:</strong> {{ arbitro.nombre_completo }}<br>
+                    <strong>Licencia:</strong> {{ arbitro.licencia }}<br>
+                    <strong>Deporte:</strong> {{ arbitro.deporte.nombre }}<br>
+                    <strong>Asignaciones en eventos:</strong> {{ arbitro.total_asignaciones }}
+                </p>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                        <a href="{% url 'eventos:detalle_arbitro' arbitro.pk %}" class="btn btn-secondary">Cancelar</a>
+                        <button type="submit" class="btn btn-danger">Eliminar</button>
+                    </div>
+                </form>
+                {% else %}
+                <div class="alert alert-warning">Árbitro no encontrado.</div>
+                <a href="{% url 'eventos:lista_arbitros' %}" class="btn btn-secondary">Volver a Árbitros</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -75,6 +75,15 @@
                         </ul>
                     </li>
                     <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="arbitrosDropdown" role="button" data-bs-toggle="dropdown">
+                            Árbitros
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" href="{% url 'eventos:lista_arbitros' %}">Listar</a></li>
+                            <li><a class="dropdown-item" href="{% url 'eventos:crear_arbitro' %}">Crear</a></li>
+                        </ul>
+                    </li>
+                    <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" href="#" id="inscripcionesDropdown" role="button" data-bs-toggle="dropdown">
                             Inscripciones
                         </a>

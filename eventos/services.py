@@ -9,6 +9,8 @@ from .models import (
     Sede,
     CategoriaEvento,
     Equipo,
+    Arbitro,
+    EventoArbitro,
 )
 from .repositories import (
     DeporteRepository,
@@ -18,6 +20,8 @@ from .repositories import (
     SedeRepository,
     CategoriaEventoRepository,
     EquipoRepository,
+    ArbitroRepository,
+    AsignacionArbitroRepository,
 )
 
 
@@ -86,6 +90,10 @@ class DeporteService:
         if EquipoRepository.get_by_deporte(deporte_id).exists():
             raise ValidationError(
                 f"No se puede eliminar el deporte '{deporte.nombre}' porque tiene equipos asociados"
+            )
+        if ArbitroRepository.get_by_deporte(deporte_id).exists():
+            raise ValidationError(
+                f"No se puede eliminar el deporte '{deporte.nombre}' porque tiene árbitros asociados"
             )
 
         return DeporteRepository.delete(deporte_id)
@@ -1330,4 +1338,315 @@ class EquipoService:
             equipo_id=None,
             actualizar_equipo=True,
         )
+
+
+class ArbitroService:
+    """Servicio con lógica de negocio para Arbitro / Juez"""
+
+    NIVELES_VALIDOS = {codigo for codigo, _ in Arbitro.NIVELES}
+
+    @staticmethod
+    def obtener_todos():
+        """Obtener todos los árbitros"""
+        return ArbitroRepository.get_all()
+
+    @staticmethod
+    def obtener_disponibles():
+        """Obtener únicamente los árbitros disponibles"""
+        return ArbitroRepository.get_disponibles()
+
+    @staticmethod
+    def obtener_disponibles_por_deporte(deporte_id: int):
+        """Obtener árbitros disponibles pertenecientes a un deporte"""
+        return ArbitroRepository.get_disponibles_por_deporte(deporte_id)
+
+    @staticmethod
+    def obtener_filtrados(deporte_id: int = None, nivel: str = None,
+                          disponible: Optional[bool] = None):
+        """Obtener árbitros filtrados por deporte, nivel y/o disponibilidad"""
+        nivel_limpio = nivel.strip() if nivel and nivel.strip() else None
+        return ArbitroRepository.get_filtrados(
+            deporte_id=deporte_id,
+            nivel=nivel_limpio,
+            disponible=disponible,
+        )
+
+    @staticmethod
+    def obtener_por_id(arbitro_id: int) -> Optional[Arbitro]:
+        """Obtener un árbitro por su ID"""
+        return ArbitroRepository.get_by_id(arbitro_id)
+
+    @staticmethod
+    def contar_disponibles() -> int:
+        """Contar árbitros disponibles"""
+        return ArbitroRepository.count_disponibles()
+
+    @staticmethod
+    def _validar_texto_obligatorio(valor: Optional[str], mensaje: str) -> str:
+        texto = valor.strip() if valor else ''
+        if not texto:
+            raise ValidationError(mensaje)
+        return texto
+
+    @staticmethod
+    def _validar_email_unico(email: str, exclude_id: int = None) -> str:
+        email_limpio = ArbitroService._validar_texto_obligatorio(
+            email,
+            "El email del árbitro es obligatorio",
+        ).lower()
+        if '@' not in email_limpio:
+            raise ValidationError("El email del árbitro no tiene un formato válido")
+        existente = ArbitroRepository.get_by_email_ci(email_limpio, exclude_id=exclude_id)
+        if existente:
+            raise ValidationError(f"Ya existe un árbitro registrado con el email '{email_limpio}'")
+        return email_limpio
+
+    @staticmethod
+    def _validar_licencia_unica(licencia: str, exclude_id: int = None) -> str:
+        lic_limpia = ArbitroService._validar_texto_obligatorio(
+            licencia,
+            "El número de licencia del árbitro no puede estar vacío",
+        ).upper()
+        if len(lic_limpia) > 50:
+            raise ValidationError("La licencia del árbitro no puede superar los 50 caracteres")
+        existente = ArbitroRepository.get_by_licencia_ci(lic_limpia, exclude_id=exclude_id)
+        if existente:
+            raise ValidationError(f"Ya existe un árbitro registrado con la licencia '{lic_limpia}'")
+        return lic_limpia
+
+    @staticmethod
+    def _validar_nivel(nivel: str):
+        if nivel not in ArbitroService.NIVELES_VALIDOS:
+            raise ValidationError(f"Nivel de certificación inválido: '{nivel}'")
+
+    @staticmethod
+    def _limpiar_texto_opcional(valor: Optional[str]) -> Optional[str]:
+        return valor.strip() if valor and valor.strip() else None
+
+    @staticmethod
+    def crear(nombre: str, apellido: str, email: str, licencia: str,
+              deporte_id: int, nivel: str = Arbitro.NIVEL_LOCAL,
+              telefono: str = None, disponible: bool = True,
+              observaciones: str = None) -> Arbitro:
+        """Crear un nuevo árbitro validando email y licencia únicos"""
+        nombre_limpio = ArbitroService._validar_texto_obligatorio(
+            nombre,
+            "El nombre del árbitro no puede estar vacío",
+        )
+        apellido_limpio = ArbitroService._validar_texto_obligatorio(
+            apellido,
+            "El apellido del árbitro no puede estar vacío",
+        )
+        email_limpio = ArbitroService._validar_email_unico(email)
+        licencia_limpia = ArbitroService._validar_licencia_unica(licencia)
+        ArbitroService._validar_nivel(nivel)
+
+        deporte = DeporteRepository.get_by_id(deporte_id)
+        if not deporte:
+            raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
+
+        return ArbitroRepository.create(
+            nombre=nombre_limpio,
+            apellido=apellido_limpio,
+            email=email_limpio,
+            telefono=ArbitroService._limpiar_texto_opcional(telefono),
+            licencia=licencia_limpia,
+            nivel=nivel,
+            deporte_id=deporte_id,
+            disponible=bool(disponible),
+            observaciones=ArbitroService._limpiar_texto_opcional(observaciones),
+        )
+
+    @staticmethod
+    def actualizar(arbitro_id: int, nombre: str = None, apellido: str = None,
+                   email: str = None, telefono: str = None,
+                   actualizar_telefono: bool = False, licencia: str = None,
+                   nivel: str = None, deporte_id: int = None,
+                   disponible: bool = None, observaciones: str = None,
+                   actualizar_observaciones: bool = False) -> Arbitro:
+        """Actualizar un árbitro existente protegiendo coherencia de asignaciones"""
+        arbitro = ArbitroRepository.get_by_id(arbitro_id)
+        if not arbitro:
+            raise ValidationError(f"No se encontró el árbitro con ID {arbitro_id}")
+
+        if nombre is not None:
+            nombre = ArbitroService._validar_texto_obligatorio(
+                nombre,
+                "El nombre del árbitro no puede estar vacío",
+            )
+        if apellido is not None:
+            apellido = ArbitroService._validar_texto_obligatorio(
+                apellido,
+                "El apellido del árbitro no puede estar vacío",
+            )
+        if email is not None:
+            email = ArbitroService._validar_email_unico(email, exclude_id=arbitro_id)
+        if licencia is not None:
+            licencia = ArbitroService._validar_licencia_unica(licencia, exclude_id=arbitro_id)
+        if nivel is not None:
+            ArbitroService._validar_nivel(nivel)
+
+        if deporte_id is not None and deporte_id != arbitro.deporte_id:
+            deporte = DeporteRepository.get_by_id(deporte_id)
+            if not deporte:
+                raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
+            asignaciones_otro_deporte = (
+                AsignacionArbitroRepository.get_by_arbitro(arbitro_id)
+                .exclude(evento__deporte_id=deporte_id)
+                .exists()
+            )
+            if asignaciones_otro_deporte:
+                raise ValidationError(
+                    f"No se puede cambiar el deporte del árbitro '{arbitro.nombre_completo}' "
+                    "porque tiene asignaciones en eventos de otro deporte"
+                )
+
+        tel_final = None
+        if actualizar_telefono or telefono is not None:
+            tel_final = ArbitroService._limpiar_texto_opcional(telefono)
+            actualizar_telefono = True
+
+        obs_final = None
+        if actualizar_observaciones or observaciones is not None:
+            obs_final = ArbitroService._limpiar_texto_opcional(observaciones)
+            actualizar_observaciones = True
+
+        return ArbitroRepository.update(
+            arbitro,
+            nombre=nombre,
+            apellido=apellido,
+            email=email,
+            telefono=tel_final,
+            actualizar_telefono=actualizar_telefono,
+            licencia=licencia,
+            nivel=nivel,
+            deporte_id=deporte_id,
+            disponible=disponible,
+            observaciones=obs_final,
+            actualizar_observaciones=actualizar_observaciones,
+        )
+
+    @staticmethod
+    def eliminar(arbitro_id: int) -> bool:
+        """Eliminar un árbitro validando que no tenga asignaciones en eventos"""
+        arbitro = ArbitroRepository.get_by_id(arbitro_id)
+        if not arbitro:
+            raise ValidationError(f"No se encontró el árbitro con ID {arbitro_id}")
+
+        if AsignacionArbitroRepository.get_by_arbitro(arbitro_id).exists():
+            raise ValidationError(
+                f"No se puede eliminar el árbitro '{arbitro.nombre_completo}' "
+                "porque tiene asignaciones en eventos"
+            )
+
+        return ArbitroRepository.delete(arbitro_id)
+
+
+class AsignacionArbitroService:
+    """Servicio con lógica de negocio para asignaciones arbitrales en eventos"""
+
+    ROLES_VALIDOS = {codigo for codigo, _ in EventoArbitro.ROLES}
+
+    @staticmethod
+    def obtener_por_evento(evento_id: int):
+        """Obtener asignaciones arbitrales de un evento"""
+        return AsignacionArbitroRepository.get_by_evento(evento_id)
+
+    @staticmethod
+    def obtener_por_arbitro(arbitro_id: int):
+        """Obtener asignaciones arbitrales de un árbitro"""
+        return AsignacionArbitroRepository.get_by_arbitro(arbitro_id)
+
+    @staticmethod
+    def obtener_por_id(asignacion_id: int) -> Optional[EventoArbitro]:
+        """Obtener una asignación arbitral por su ID"""
+        return AsignacionArbitroRepository.get_by_id(asignacion_id)
+
+    @staticmethod
+    def _validar_evento_vigente(evento: Evento, mensaje: str):
+        if evento.fecha < timezone.now():
+            raise ValidationError(mensaje)
+
+    @staticmethod
+    def _validar_conflicto_participante(evento_id: int, arbitro: Arbitro):
+        email_arb = arbitro.email.strip().lower()
+        for inscripcion in InscripcionRepository.get_by_evento(evento_id):
+            if inscripcion.esta_activa and inscripcion.participante.email.strip().lower() == email_arb:
+                raise ValidationError(
+                    f"El árbitro '{arbitro.nombre_completo}' está inscrito activamente como "
+                    "participante en este evento y no puede arbitrarlo"
+                )
+
+    @staticmethod
+    def asignar(evento_id: int, arbitro_id: int,
+                rol: str = EventoArbitro.ROL_PRINCIPAL,
+                observaciones: str = None) -> EventoArbitro:
+        """Asignar un árbitro a un evento vigente validando coherencia y ausencia de conflictos"""
+        evento = EventoRepository.get_by_id(evento_id)
+        if not evento:
+            raise ValidationError(f"No se encontró el evento con ID {evento_id}")
+
+        AsignacionArbitroService._validar_evento_vigente(
+            evento,
+            "No se pueden asignar árbitros a eventos pasados",
+        )
+
+        arbitro = ArbitroRepository.get_by_id(arbitro_id)
+        if not arbitro:
+            raise ValidationError(f"No se encontró el árbitro con ID {arbitro_id}")
+        if not arbitro.disponible:
+            raise ValidationError(
+                f"El árbitro '{arbitro.nombre_completo}' no se encuentra disponible"
+            )
+        if arbitro.deporte_id != evento.deporte_id:
+            raise ValidationError(
+                f"El árbitro '{arbitro.nombre_completo}' pertenece a '{arbitro.deporte.nombre}' "
+                f"y no al deporte del evento '{evento.deporte.nombre}'"
+            )
+
+        if rol not in AsignacionArbitroService.ROLES_VALIDOS:
+            raise ValidationError(f"Rol arbitral inválido: '{rol}'")
+
+        if AsignacionArbitroRepository.get_by_evento_y_arbitro(evento_id, arbitro_id):
+            raise ValidationError(
+                f"El árbitro '{arbitro.nombre_completo}' ya está asignado a este evento"
+            )
+
+        if (rol == EventoArbitro.ROL_PRINCIPAL
+                and AsignacionArbitroRepository.existe_principal_en_evento(evento_id)):
+            raise ValidationError(
+                f"El evento '{evento.nombre}' ya tiene un Árbitro Principal asignado"
+            )
+
+        if AsignacionArbitroRepository.existe_conflicto_horario(
+            arbitro_id, evento.fecha, exclude_evento_id=evento_id
+        ):
+            raise ValidationError(
+                f"El árbitro '{arbitro.nombre_completo}' ya está asignado a otro evento "
+                "en esa misma fecha y hora"
+            )
+
+        AsignacionArbitroService._validar_conflicto_participante(evento_id, arbitro)
+
+        obs_limpia = observaciones.strip() if observaciones and observaciones.strip() else None
+        return AsignacionArbitroRepository.create(
+            evento_id=evento_id,
+            arbitro_id=arbitro_id,
+            rol=rol,
+            observaciones=obs_limpia,
+        )
+
+    @staticmethod
+    def remover(evento_id: int, asignacion_id: int) -> bool:
+        """Remover una asignación arbitral de un evento vigente"""
+        asignacion = AsignacionArbitroRepository.get_by_id(asignacion_id)
+        if not asignacion or asignacion.evento_id != evento_id:
+            raise ValidationError(f"No se encontró la asignación arbitral con ID {asignacion_id}")
+
+        AsignacionArbitroService._validar_evento_vigente(
+            asignacion.evento,
+            "No se pueden remover árbitros de eventos pasados",
+        )
+
+        return AsignacionArbitroRepository.delete(asignacion_id)
 

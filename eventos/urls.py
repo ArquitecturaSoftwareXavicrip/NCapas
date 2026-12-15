@@ -72,5 +72,22 @@ urlpatterns = [
         views.equipo_remover_miembro,
         name='remover_miembro_equipo',
     ),
+
+    # Árbitros / Jueces
+    path('arbitros/', views.ArbitroListView.as_view(), name='lista_arbitros'),
+    path('arbitros/crear/', views.ArbitroCreateView.as_view(), name='crear_arbitro'),
+    path('arbitros/<int:pk>/', views.ArbitroDetailView.as_view(), name='detalle_arbitro'),
+    path('arbitros/<int:pk>/editar/', views.ArbitroUpdateView.as_view(), name='editar_arbitro'),
+    path('arbitros/<int:pk>/eliminar/', views.ArbitroDeleteView.as_view(), name='eliminar_arbitro'),
+    path(
+        'eventos/<int:pk>/arbitros/asignar/',
+        views.evento_asignar_arbitro,
+        name='asignar_arbitro_evento',
+    ),
+    path(
+        'eventos/<int:pk>/arbitros/<int:asignacion_id>/remover/',
+        views.evento_remover_arbitro,
+        name='remover_arbitro_evento',
+    ),
 ]
 

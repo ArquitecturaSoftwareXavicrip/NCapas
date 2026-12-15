@@ -10,7 +10,7 @@
     </div>
 </div>
 
-<div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-3 mt-4">
+<div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 g-3 mt-4">
     <div class="col">
         <div class="card text-center h-100">
             <div class="card-body">
@@ -35,6 +35,15 @@
                 <h5 class="card-title">Equipos Activos</h5>
                 <h2 class="text-dark">{{ total_equipos_activos }}</h2>
                 <a href="{% url 'eventos:lista_equipos' %}" class="btn btn-dark btn-sm">Ver Equipos</a>
+            </div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="card text-center h-100">
+            <div class="card-body">
+                <h5 class="card-title">Árbitros Disponibles</h5>
+                <h2 class="text-danger">{{ total_arbitros_disponibles }}</h2>
+                <a href="{% url 'eventos:lista_arbitros' %}" class="btn btn-danger btn-sm">Ver Árbitros</a>
             </div>
         </div>
     </div>

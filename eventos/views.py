@@ -13,6 +13,8 @@ from .models import (
     Sede,
     CategoriaEvento,
     Equipo,
+    Arbitro,
+    EventoArbitro,
 )
 from .forms import (
     DeporteForm,
@@ -24,6 +26,8 @@ from .forms import (
     CategoriaEventoForm,
     EquipoForm,
     EquipoMiembroForm,
+    ArbitroForm,
+    AsignacionArbitroForm,
 )
 from .services import (
     DeporteService,
@@ -33,6 +37,8 @@ from .services import (
     SedeService,
     CategoriaEventoService,
     EquipoService,
+    ArbitroService,
+    AsignacionArbitroService,
 )
 
 
@@ -305,10 +311,16 @@ class EventoDetailView(DetailView):
         if self.object:
             context['inscripciones'] = InscripcionService.obtener_por_evento(self.object.id)
             context['categorias'] = CategoriaEventoService.obtener_por_evento(self.object.id)
+            context['asignaciones_arbitros'] = AsignacionArbitroService.obtener_por_evento(
+                self.object.id
+            )
             context['participantes'] = self.object.participantes.all()
             context['todos_participantes'] = ParticipanteService.obtener_todos()
             context['form_inscripcion_rapida'] = InscripcionRapidaForm(
                 evento_id=self.object.id,
+                deporte_id=self.object.deporte_id,
+            )
+            context['form_asignacion_arbitro'] = AsignacionArbitroForm(
                 deporte_id=self.object.deporte_id,
             )
         return context
@@ -1017,6 +1029,181 @@ def equipo_remover_miembro(request, pk, participante_id):
     return redirect('eventos:detalle_equipo', pk=pk)
 
 
+# ==================== VISTAS PARA ÁRBITROS / JUECES ====================
+
+class ArbitroListView(ListView):
+    """Vista para listar y filtrar árbitros o jueces deportivos"""
+    model = Arbitro
+    template_name = 'eventos/lista_arbitros.html'
+    context_object_name = 'arbitros'
+
+    def get_queryset(self):
+        deporte_id = _parse_optional_int(self.request.GET.get('deporte', '').strip())
+        nivel = self.request.GET.get('nivel', '').strip() or None
+        disponible = _parse_optional_bool(self.request.GET.get('disponible', '').strip())
+        return ArbitroService.obtener_filtrados(
+            deporte_id=deporte_id,
+            nivel=nivel,
+            disponible=disponible,
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['deportes_filtro'] = DeporteService.obtener_todos()
+        context['niveles_filtro'] = Arbitro.NIVELES
+        context['filtro_deporte'] = self.request.GET.get('deporte', '')
+        context['filtro_nivel'] = self.request.GET.get('nivel', '')
+        context['filtro_disponible'] = self.request.GET.get('disponible', '')
+        return context
+
+
+class ArbitroCreateView(CreateView):
+    """Vista para registrar un nuevo árbitro o juez"""
+    model = Arbitro
+    form_class = ArbitroForm
+    template_name = 'eventos/crear_arbitro.html'
+    success_url = reverse_lazy('eventos:lista_arbitros')
+
+    def form_valid(self, form):
+        try:
+            arbitro = ArbitroService.crear(
+                nombre=form.cleaned_data['nombre'],
+                apellido=form.cleaned_data['apellido'],
+                email=form.cleaned_data['email'],
+                licencia=form.cleaned_data['licencia'],
+                deporte_id=form.cleaned_data['deporte'].id,
+                nivel=form.cleaned_data['nivel'],
+                telefono=form.cleaned_data.get('telefono'),
+                disponible=form.cleaned_data.get('disponible', True),
+                observaciones=form.cleaned_data.get('observaciones'),
+            )
+            messages.success(
+                self.request,
+                f'Árbitro "{arbitro.nombre_completo}" registrado exitosamente.'
+            )
+            return redirect(self.success_url)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class ArbitroDetailView(DetailView):
+    """Vista para ver el detalle de un árbitro y sus eventos asignados"""
+    model = Arbitro
+    template_name = 'eventos/detalle_arbitro.html'
+    context_object_name = 'arbitro'
+
+    def get_object(self):
+        arbitro = ArbitroService.obtener_por_id(self.kwargs.get('pk'))
+        if not arbitro:
+            messages.error(self.request, 'Árbitro no encontrado.')
+            return None
+        return arbitro
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.object:
+            context['asignaciones'] = AsignacionArbitroService.obtener_por_arbitro(self.object.id)
+        return context
+
+
+class ArbitroUpdateView(UpdateView):
+    """Vista para editar un árbitro existente"""
+    model = Arbitro
+    form_class = ArbitroForm
+    template_name = 'eventos/crear_arbitro.html'
+
+    def get_object(self):
+        arbitro = ArbitroService.obtener_por_id(self.kwargs.get('pk'))
+        if not arbitro:
+            messages.error(self.request, 'Árbitro no encontrado.')
+            return None
+        return arbitro
+
+    def form_valid(self, form):
+        try:
+            arbitro = ArbitroService.actualizar(
+                arbitro_id=self.kwargs.get('pk'),
+                nombre=form.cleaned_data.get('nombre'),
+                apellido=form.cleaned_data.get('apellido'),
+                email=form.cleaned_data.get('email'),
+                telefono=form.cleaned_data.get('telefono'),
+                actualizar_telefono=True,
+                licencia=form.cleaned_data.get('licencia'),
+                nivel=form.cleaned_data.get('nivel'),
+                deporte_id=form.cleaned_data['deporte'].id,
+                disponible=form.cleaned_data.get('disponible'),
+                observaciones=form.cleaned_data.get('observaciones'),
+                actualizar_observaciones=True,
+            )
+            messages.success(self.request, 'Árbitro actualizado exitosamente.')
+            return redirect('eventos:detalle_arbitro', pk=arbitro.pk)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class ArbitroDeleteView(DeleteView):
+    """Vista para confirmar y eliminar un árbitro validando reglas en el servicio"""
+    model = Arbitro
+    template_name = 'eventos/eliminar_arbitro.html'
+    context_object_name = 'arbitro'
+
+    def get_object(self):
+        return ArbitroService.obtener_por_id(self.kwargs.get('pk'))
+
+    def form_valid(self, form):
+        arbitro = self.object
+        if not arbitro:
+            messages.error(self.request, 'Árbitro no encontrado.')
+            return redirect('eventos:lista_arbitros')
+        try:
+            ArbitroService.eliminar(arbitro.pk)
+            messages.success(self.request, 'Árbitro eliminado exitosamente.')
+            return redirect('eventos:lista_arbitros')
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return redirect('eventos:detalle_arbitro', pk=arbitro.pk)
+
+
+@require_POST
+def evento_asignar_arbitro(request, pk):
+    """Acción rápida para asignar un árbitro o juez a un evento desde su detalle"""
+    arbitro_id = _parse_optional_int((request.POST.get('arbitro') or '').strip())
+    if not arbitro_id:
+        messages.error(request, 'Seleccione un árbitro válido para asignar al evento.')
+        return redirect('eventos:detalle_evento', pk=pk)
+
+    rol = (request.POST.get('rol') or '').strip() or EventoArbitro.ROL_PRINCIPAL
+    observaciones = request.POST.get('observaciones')
+    try:
+        asignacion = AsignacionArbitroService.asignar(
+            evento_id=pk,
+            arbitro_id=arbitro_id,
+            rol=rol,
+            observaciones=observaciones,
+        )
+        messages.success(
+            request,
+            f'Árbitro "{asignacion.arbitro.nombre_completo}" asignado como '
+            f'"{asignacion.get_rol_display()}".'
+        )
+    except ValidationError as e:
+        messages.error(request, _mensaje_error(e))
+    return redirect('eventos:detalle_evento', pk=pk)
+
+
+@require_POST
+def evento_remover_arbitro(request, pk, asignacion_id):
+    """Acción rápida para remover una asignación arbitral de un evento"""
+    try:
+        AsignacionArbitroService.remover(pk, asignacion_id)
+        messages.success(request, 'Árbitro removido del evento exitosamente.')
+    except ValidationError as e:
+        messages.error(request, _mensaje_error(e))
+    return redirect('eventos:detalle_evento', pk=pk)
+
+
 # ==================== VISTA PRINCIPAL ====================
 
 def home(request):
@@ -1028,6 +1215,7 @@ def home(request):
         'total_inscripciones_activas': InscripcionService.contar_activas_totales(),
         'total_sedes_disponibles': SedeService.contar_disponibles(),
         'total_equipos_activos': EquipoService.contar_activos(),
+        'total_arbitros_disponibles': ArbitroService.contar_disponibles(),
         'eventos_futuros': EventoService.obtener_futuros()[:5],
     }
     return render(request, 'eventos/home.html', context)

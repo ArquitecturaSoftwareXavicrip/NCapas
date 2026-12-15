@@ -1,0 +1,93 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Detalle de Árbitro - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+{% if arbitro %}
+<div class="row">
+    <div class="col-md-8">
+        <h1>
+            {{ arbitro.nombre_completo }}
+            <span class="badge bg-dark">{{ arbitro.licencia }}</span>
+        </h1>
+        <div class="card mt-4">
+            <div class="card-body">
+                <h5 class="card-title">Información del Árbitro / Juez</h5>
+                <p><strong>Email:</strong> {{ arbitro.email }}</p>
+                <p><strong>Teléfono:</strong> {{ arbitro.telefono|default:"No registrado" }}</p>
+                <p><strong>Deporte:</strong> {{ arbitro.deporte.nombre }}</p>
+                <p><strong>Nivel:</strong> {{ arbitro.get_nivel_display }}</p>
+                <p>
+                    <strong>Disponibilidad:</strong>
+                    {% if arbitro.disponible %}
+                        <span class="badge bg-success">Disponible</span>
+                    {% else %}
+                        <span class="badge bg-secondary">No disponible</span>
+                    {% endif %}
+                </p>
+                <p><strong>Observaciones:</strong> {{ arbitro.observaciones|default:"Sin observaciones" }}</p>
+                <p><strong>Fecha de Registro:</strong> {{ arbitro.fecha_creacion|date:"d/m/Y H:i" }}</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Acciones</h5>
+                <a href="{% url 'eventos:editar_arbitro' arbitro.pk %}" class="btn btn-warning w-100 mb-2">Editar</a>
+                <a href="{% url 'eventos:eliminar_arbitro' arbitro.pk %}" class="btn btn-danger w-100 mb-2">Eliminar</a>
+                <a href="{% url 'eventos:lista_arbitros' %}" class="btn btn-secondary w-100">Volver a Árbitros</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <h3>Eventos Asignados ({{ asignaciones.count }})</h3>
+        {% if asignaciones %}
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>Evento</th>
+                        <th>Deporte</th>
+                        <th>Fecha</th>
+                        <th>Rol</th>
+                        <th>Observaciones</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for asignacion in asignaciones %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'eventos:detalle_evento' asignacion.evento.pk %}">
+                                {{ asignacion.evento.nombre }}
+                            </a>
+                        </td>
+                        <td>{{ asignacion.evento.deporte.nombre }}</td>
+                        <td>{{ asignacion.evento.fecha|date:"d/m/Y H:i" }}</td>
+                        <td><span class="badge bg-primary">{{ asignacion.get_rol_display }}</span></td>
+                        <td>{{ asignacion.observaciones|default:"-" }}</td>
+                        <td>
+                            <a href="{% url 'eventos:detalle_evento' asignacion.evento.pk %}" class="btn btn-sm btn-info">Ver Evento</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-info">
+            Este árbitro aún no ha sido asignado a ningún evento.
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="alert alert-warning">
+    Árbitro no encontrado.
+</div>
+{% endif %}
+{% endblock %}

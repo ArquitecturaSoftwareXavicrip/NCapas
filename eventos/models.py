@@ -351,3 +351,98 @@ class EventoParticipante(models.Model):
     @property
     def esta_activa(self) -> bool:
         return self.estado in self.ESTADOS_ACTIVOS
+
+
+class Arbitro(models.Model):
+    """Modelo para representar un árbitro o juez deportivo"""
+    NIVEL_LOCAL = 'LOCAL'
+    NIVEL_REGIONAL = 'REGIONAL'
+    NIVEL_NACIONAL = 'NACIONAL'
+    NIVEL_INTERNACIONAL = 'INTERNACIONAL'
+    NIVELES = [
+        (NIVEL_LOCAL, 'Local'),
+        (NIVEL_REGIONAL, 'Regional'),
+        (NIVEL_NACIONAL, 'Nacional'),
+        (NIVEL_INTERNACIONAL, 'Internacional'),
+    ]
+
+    nombre = models.CharField(max_length=100, verbose_name="Nombre")
+    apellido = models.CharField(max_length=100, verbose_name="Apellido")
+    email = models.EmailField(unique=True, validators=[EmailValidator()], verbose_name="Email")
+    telefono = models.CharField(max_length=20, blank=True, null=True, verbose_name="Teléfono")
+    licencia = models.CharField(max_length=50, unique=True, verbose_name="Número de Licencia")
+    nivel = models.CharField(
+        max_length=20,
+        choices=NIVELES,
+        default=NIVEL_LOCAL,
+        verbose_name="Nivel de Certificación"
+    )
+    deporte = models.ForeignKey(
+        Deporte,
+        on_delete=models.PROTECT,
+        related_name='arbitros',
+        verbose_name="Deporte"
+    )
+    disponible = models.BooleanField(default=True, verbose_name="Disponible")
+    observaciones = models.TextField(blank=True, null=True, verbose_name="Observaciones")
+    fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
+
+    class Meta:
+        verbose_name = "Árbitro"
+        verbose_name_plural = "Árbitros"
+        ordering = ['apellido', 'nombre']
+
+    def __str__(self):
+        return f"{self.nombre} {self.apellido} ({self.licencia})"
+
+    @property
+    def nombre_completo(self) -> str:
+        return f"{self.nombre} {self.apellido}"
+
+    @property
+    def total_asignaciones(self) -> int:
+        return len(self.asignaciones.all())
+
+
+class EventoArbitro(models.Model):
+    """Asignación de un árbitro o juez a un evento deportivo"""
+    ROL_PRINCIPAL = 'PRINCIPAL'
+    ROL_ASISTENTE = 'ASISTENTE'
+    ROL_CRONOMETRADOR = 'CRONOMETRADOR'
+    ROL_JUEZ_LINEA = 'JUEZ_LINEA'
+    ROLES = [
+        (ROL_PRINCIPAL, 'Árbitro Principal'),
+        (ROL_ASISTENTE, 'Árbitro Asistente'),
+        (ROL_CRONOMETRADOR, 'Cronometrador / Mesa'),
+        (ROL_JUEZ_LINEA, 'Juez de Línea'),
+    ]
+
+    evento = models.ForeignKey(
+        Evento,
+        on_delete=models.CASCADE,
+        related_name='asignaciones_arbitros',
+        verbose_name="Evento"
+    )
+    arbitro = models.ForeignKey(
+        Arbitro,
+        on_delete=models.PROTECT,
+        related_name='asignaciones',
+        verbose_name="Árbitro / Juez"
+    )
+    rol = models.CharField(
+        max_length=20,
+        choices=ROLES,
+        default=ROL_PRINCIPAL,
+        verbose_name="Rol"
+    )
+    observaciones = models.TextField(blank=True, null=True, verbose_name="Observaciones")
+    fecha_asignacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Asignación")
+
+    class Meta:
+        verbose_name = "Asignación de Árbitro"
+        verbose_name_plural = "Asignaciones de Árbitros"
+        unique_together = ['evento', 'arbitro']
+        ordering = ['evento', 'rol', 'arbitro__apellido']
+
+    def __str__(self):
+        return f"{self.arbitro.nombre_completo} - {self.evento.nombre} ({self.get_rol_display()})"

@@ -1,0 +1,100 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Árbitros y Jueces - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1>Árbitros / Jueces</h1>
+    <a href="{% url 'eventos:crear_arbitro' %}" class="btn btn-primary">Registrar Árbitro</a>
+</div>
+
+<form method="get" class="card card-body mb-4">
+    <div class="row g-3 align-items-end">
+        <div class="col-md-4">
+            <label for="filtroDeporte" class="form-label">Deporte</label>
+            <select name="deporte" id="filtroDeporte" class="form-select">
+                <option value="">Todos los deportes</option>
+                {% for dep in deportes_filtro %}
+                <option value="{{ dep.id }}" {% if filtro_deporte == dep.id|stringformat:"s" %}selected{% endif %}>
+                    {{ dep.nombre }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="filtroNivel" class="form-label">Nivel</label>
+            <select name="nivel" id="filtroNivel" class="form-select">
+                <option value="">Todos los niveles</option>
+                {% for codigo, etiqueta in niveles_filtro %}
+                <option value="{{ codigo }}" {% if filtro_nivel == codigo %}selected{% endif %}>
+                    {{ etiqueta }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="filtroDisponible" class="form-label">Disponibilidad</label>
+            <select name="disponible" id="filtroDisponible" class="form-select">
+                <option value="">Todos</option>
+                <option value="1" {% if filtro_disponible == '1' %}selected{% endif %}>Disponibles</option>
+                <option value="0" {% if filtro_disponible == '0' %}selected{% endif %}>No disponibles</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary w-100">Filtrar</button>
+            <a href="{% url 'eventos:lista_arbitros' %}" class="btn btn-outline-secondary">Limpiar</a>
+        </div>
+    </div>
+</form>
+
+{% if arbitros %}
+<div class="table-responsive">
+    <table class="table table-striped table-hover">
+        <thead class="table-dark">
+            <tr>
+                <th>Nombre Completo</th>
+                <th>Licencia</th>
+                <th>Nivel</th>
+                <th>Deporte</th>
+                <th>Email</th>
+                <th>Disponibilidad</th>
+                <th>Asignaciones</th>
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for arbitro in arbitros %}
+            <tr>
+                <td>
+                    <a href="{% url 'eventos:detalle_arbitro' arbitro.pk %}">
+                        <strong>{{ arbitro.nombre_completo }}</strong>
+                    </a>
+                </td>
+                <td><span class="badge bg-dark">{{ arbitro.licencia }}</span></td>
+                <td>{{ arbitro.get_nivel_display }}</td>
+                <td>{{ arbitro.deporte.nombre }}</td>
+                <td>{{ arbitro.email }}</td>
+                <td>
+                    {% if arbitro.disponible %}
+                        <span class="badge bg-success">Disponible</span>
+                    {% else %}
+                        <span class="badge bg-secondary">No disponible</span>
+                    {% endif %}
+                </td>
+                <td>{{ arbitro.total_asignaciones }}</td>
+                <td>
+                    <a href="{% url 'eventos:detalle_arbitro' arbitro.pk %}" class="btn btn-sm btn-info">Ver</a>
+                    <a href="{% url 'eventos:editar_arbitro' arbitro.pk %}" class="btn btn-sm btn-warning">Editar</a>
+                    <a href="{% url 'eventos:eliminar_arbitro' arbitro.pk %}" class="btn btn-sm btn-danger">Eliminar</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="alert alert-info">
+    No hay árbitros registrados con los criterios actuales. <a href="{% url 'eventos:crear_arbitro' %}">Registrar un árbitro</a>
+</div>
+{% endif %}
+{% endblock %}

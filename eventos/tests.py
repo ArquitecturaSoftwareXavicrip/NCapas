@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-from .models import Evento, EventoParticipante, Sede, CategoriaEvento, Equipo
+from .models import Evento, EventoParticipante, Sede, CategoriaEvento, Equipo, Arbitro, EventoArbitro
 from .repositories import (
     InscripcionRepository,
     EventoRepository,
@@ -11,6 +11,8 @@ from .repositories import (
     CategoriaEventoRepository,
     ParticipanteRepository,
     EquipoRepository,
+    ArbitroRepository,
+    AsignacionArbitroRepository,
 )
 from .services import (
     DeporteService,
@@ -20,6 +22,8 @@ from .services import (
     SedeService,
     CategoriaEventoService,
     EquipoService,
+    ArbitroService,
+    AsignacionArbitroService,
 )
 
 
@@ -1463,3 +1467,324 @@ class EquipoViewsTest(BaseDatosTestMixin, TestCase):
         )
         self.assertEqual(resp_del_ok.status_code, 200)
         self.assertIsNone(EquipoService.obtener_por_id(equipo_libre.id))
+
+
+class ArbitroRepositoryTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias para ArbitroRepository y AsignacionArbitroRepository."""
+
+    def test_crud_filtros_propiedades_y_asignaciones(self):
+        deporte_otro = DeporteService.crear(nombre='Natación', descripcion='Piscina')
+        a1 = ArbitroRepository.create(
+            nombre='Carlos',
+            apellido='Mendoza',
+            email='cmendoza@jueces.com',
+            licencia='ARB-001',
+            deporte_id=self.deporte.id,
+            nivel=Arbitro.NIVEL_NACIONAL,
+            disponible=True,
+        )
+        a2 = ArbitroRepository.create(
+            nombre='Elena',
+            apellido='Ríos',
+            email='erios@jueces.com',
+            licencia='ARB-002',
+            deporte_id=deporte_otro.id,
+            nivel=Arbitro.NIVEL_LOCAL,
+            disponible=False,
+        )
+
+        self.assertIsInstance(a1, Arbitro)
+        self.assertEqual(a1.nombre_completo, 'Carlos Mendoza')
+        self.assertEqual(ArbitroRepository.get_all().count(), 2)
+        self.assertEqual(ArbitroRepository.get_disponibles().count(), 1)
+        self.assertEqual(ArbitroRepository.get_disponibles_por_deporte(self.deporte.id).count(), 1)
+        self.assertEqual(ArbitroRepository.get_by_deporte(deporte_otro.id).count(), 1)
+        self.assertEqual(ArbitroRepository.count_disponibles(), 1)
+        self.assertIsNotNone(ArbitroRepository.get_by_email_ci('CMENDOZA@jueces.com'))
+        self.assertIsNone(ArbitroRepository.get_by_email_ci('cmendoza@jueces.com', exclude_id=a1.id))
+        self.assertIsNotNone(ArbitroRepository.get_by_licencia_ci('arb-001'))
+        self.assertIsNone(ArbitroRepository.get_by_licencia_ci('arb-001', exclude_id=a1.id))
+        self.assertEqual(
+            ArbitroRepository.get_filtrados(
+                deporte_id=self.deporte.id,
+                nivel=Arbitro.NIVEL_NACIONAL,
+                disponible=True,
+            ).count(),
+            1,
+        )
+
+        asig = AsignacionArbitroRepository.create(
+            evento_id=self.evento_futuro.id,
+            arbitro_id=a1.id,
+            rol=EventoArbitro.ROL_PRINCIPAL,
+            observaciones='Pista central',
+        )
+        self.assertEqual(AsignacionArbitroRepository.get_by_evento(self.evento_futuro.id).count(), 1)
+        self.assertEqual(AsignacionArbitroRepository.get_by_arbitro(a1.id).count(), 1)
+        self.assertIsNotNone(
+            AsignacionArbitroRepository.get_by_evento_y_arbitro(self.evento_futuro.id, a1.id)
+        )
+        self.assertTrue(AsignacionArbitroRepository.existe_principal_en_evento(self.evento_futuro.id))
+        self.assertFalse(
+            AsignacionArbitroRepository.existe_conflicto_horario(
+                a1.id, self.fecha_futura, exclude_evento_id=self.evento_futuro.id
+            )
+        )
+        self.assertTrue(AsignacionArbitroRepository.existe_conflicto_horario(a1.id, self.fecha_futura))
+        self.assertEqual(ArbitroRepository.get_by_id(a1.id).total_asignaciones, 1)
+
+        ArbitroRepository.update(a2, disponible=True, licencia='ARB-002-X')
+        self.assertTrue(ArbitroRepository.get_by_id(a2.id).disponible)
+        self.assertTrue(AsignacionArbitroRepository.delete(asig.id))
+        self.assertTrue(ArbitroRepository.delete(a2.id))
+        self.assertFalse(ArbitroRepository.delete(a2.id))
+
+
+class ArbitroServiceTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias de reglas de negocio para ArbitroService, AsignacionArbitroService y DeporteService."""
+
+    def setUp(self):
+        super().setUp()
+        self.deporte_tenis = DeporteService.crear(nombre='Tenis', descripcion='Raqueta')
+        self.arb1 = ArbitroService.crear(
+            nombre='  Carlos  ',
+            apellido='  Mendoza  ',
+            email='  CARLOS@Liga.com ',
+            licencia='  arb-2026-01 ',
+            deporte_id=self.deporte.id,
+            nivel=Arbitro.NIVEL_NACIONAL,
+            disponible=True,
+        )
+        self.arb2 = ArbitroService.crear(
+            nombre='Lucía',
+            apellido='Castro',
+            email='lucia@liga.com',
+            licencia='ARB-2026-02',
+            deporte_id=self.deporte.id,
+            nivel=Arbitro.NIVEL_REGIONAL,
+            disponible=True,
+        )
+        self.arb_inactivo = ArbitroService.crear(
+            nombre='Pedro',
+            apellido='Sánchez',
+            email='pedro@liga.com',
+            licencia='ARB-2026-03',
+            deporte_id=self.deporte.id,
+            disponible=False,
+        )
+        self.arb_tenis = ArbitroService.crear(
+            nombre='Sofía',
+            apellido='León',
+            email='sofia.tenis@liga.com',
+            licencia='TEN-2026-01',
+            deporte_id=self.deporte_tenis.id,
+            disponible=True,
+        )
+
+    def test_validaciones_creacion_edicion_y_proteccion_referencial(self):
+        self.assertEqual(self.arb1.email, 'carlos@liga.com')
+        self.assertEqual(self.arb1.licencia, 'ARB-2026-01')
+
+        # Email o licencia duplicados case-insensitive fallan
+        with self.assertRaises(ValidationError):
+            ArbitroService.crear('Otro', 'Juez', 'Carlos@liga.com', 'ARB-999', self.deporte.id)
+        with self.assertRaises(ValidationError):
+            ArbitroService.crear('Otro', 'Juez', 'otro@liga.com', 'arb-2026-01', self.deporte.id)
+
+        # DeporteService.eliminar bloquea si tiene árbitros asociados
+        with self.assertRaises(ValidationError):
+            DeporteService.eliminar(self.deporte_tenis.id)
+
+        # Asignar arb1 a evento futuro bloquea cambio de deporte y eliminación del árbitro
+        asig = AsignacionArbitroService.asignar(
+            self.evento_futuro.id,
+            self.arb1.id,
+            rol=EventoArbitro.ROL_PRINCIPAL,
+        )
+        with self.assertRaises(ValidationError):
+            ArbitroService.actualizar(self.arb1.id, deporte_id=self.deporte_tenis.id)
+        with self.assertRaises(ValidationError):
+            ArbitroService.eliminar(self.arb1.id)
+
+        # Tras remover la asignación, el árbitro sí puede eliminarse
+        self.assertTrue(AsignacionArbitroService.remover(self.evento_futuro.id, asig.id))
+        self.assertTrue(ArbitroService.eliminar(self.arb_inactivo.id))
+
+    def test_reglas_asignacion_y_conflictos_en_eventos(self):
+        # Bloqueo en evento pasado (asignar y remover)
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.asignar(self.evento_pasado.id, self.arb1.id)
+        asig_pasada = AsignacionArbitroRepository.create(
+            self.evento_pasado.id,
+            self.arb2.id,
+            rol=EventoArbitro.ROL_ASISTENTE,
+        )
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.remover(self.evento_pasado.id, asig_pasada.id)
+        AsignacionArbitroRepository.delete(asig_pasada.id)
+
+        # Árbitro no disponible o de otro deporte falla
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.asignar(self.evento_futuro.id, self.arb_inactivo.id)
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.asignar(self.evento_futuro.id, self.arb_tenis.id)
+
+        # Asignación válida como Árbitro Principal
+        AsignacionArbitroService.asignar(
+            self.evento_futuro.id,
+            self.arb1.id,
+            rol=EventoArbitro.ROL_PRINCIPAL,
+        )
+
+        # Duplicar al mismo árbitro o asignar un segundo Árbitro Principal falla
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.asignar(
+                self.evento_futuro.id,
+                self.arb1.id,
+                rol=EventoArbitro.ROL_ASISTENTE,
+            )
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.asignar(
+                self.evento_futuro.id,
+                self.arb2.id,
+                rol=EventoArbitro.ROL_PRINCIPAL,
+            )
+
+        # Conflicto horario exacto con otro evento a la misma fecha y hora falla
+        evento_misma_hora = EventoService.crear(
+            nombre='Carrera Paralela',
+            deporte_id=self.deporte.id,
+            fecha=self.fecha_futura,
+            lugar='Parque Sur',
+        )
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.asignar(
+                evento_misma_hora.id,
+                self.arb1.id,
+                rol=EventoArbitro.ROL_ASISTENTE,
+            )
+
+        # Conflicto árbitro-participante activo por mismo email falla; si se cancela la inscripción sí deja
+        arb_participante = ArbitroService.crear(
+            nombre='Ana',
+            apellido='Pérez',
+            email=self.p1.email,
+            licencia='ARB-ANA-01',
+            deporte_id=self.deporte.id,
+            disponible=True,
+        )
+        insc = InscripcionService.crear(self.evento_sin_limite.id, self.p1.id)
+        with self.assertRaises(ValidationError):
+            AsignacionArbitroService.asignar(
+                self.evento_sin_limite.id,
+                arb_participante.id,
+                rol=EventoArbitro.ROL_JUEZ_LINEA,
+            )
+        InscripcionService.cambiar_estado(insc.id, EventoParticipante.ESTADO_CANCELADA)
+        asig_ok = AsignacionArbitroService.asignar(
+            self.evento_sin_limite.id,
+            arb_participante.id,
+            rol=EventoArbitro.ROL_JUEZ_LINEA,
+        )
+        self.assertEqual(asig_ok.rol, EventoArbitro.ROL_JUEZ_LINEA)
+
+
+class ArbitroViewsTest(BaseDatosTestMixin, TestCase):
+    """Pruebas de integración HTTP (vistas + templates + rutas) para Árbitros / Jueces."""
+
+    def test_flujo_completo_arbitros_cuerpo_arbitral_y_home(self):
+        # Crear árbitro desde vista
+        resp_post = self.client.post(
+            reverse('eventos:crear_arbitro'),
+            {
+                'nombre': 'Marco',
+                'apellido': 'Vega',
+                'email': 'marco.vega@liga.com',
+                'telefono': '0998887776',
+                'licencia': 'arb-view-01',
+                'nivel': Arbitro.NIVEL_INTERNACIONAL,
+                'deporte': self.deporte.id,
+                'disponible': 'on',
+                'observaciones': 'Certificado FIFA/IAAF',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_post.status_code, 200)
+        self.assertContains(resp_post, 'Marco Vega')
+        arbitro = ArbitroRepository.get_by_licencia_ci('ARB-VIEW-01')
+        self.assertIsNotNone(arbitro)
+        self.assertEqual(arbitro.licencia, 'ARB-VIEW-01')
+
+        # Home muestra tarjeta Árbitros Disponibles con conteo
+        resp_home = self.client.get(reverse('eventos:home'))
+        self.assertEqual(resp_home.status_code, 200)
+        self.assertContains(resp_home, 'Árbitros Disponibles')
+        self.assertEqual(resp_home.context['total_arbitros_disponibles'], 1)
+
+        # Listado filtrable GET
+        resp_list = self.client.get(
+            f"{reverse('eventos:lista_arbitros')}?deporte={self.deporte.id}&nivel=INTERNACIONAL&disponible=1"
+        )
+        self.assertEqual(resp_list.status_code, 200)
+        self.assertContains(resp_list, 'Marco Vega')
+
+        # Asignar árbitro como Árbitro Principal desde detalle_evento
+        resp_asig = self.client.post(
+            reverse('eventos:asignar_arbitro_evento', args=[self.evento_futuro.id]),
+            {
+                'arbitro': arbitro.id,
+                'rol': EventoArbitro.ROL_PRINCIPAL,
+                'observaciones': 'Zona meta',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_asig.status_code, 200)
+        self.assertContains(resp_asig, 'Marco Vega')
+        self.assertContains(resp_asig, 'Árbitro Principal')
+
+        # Segundo Árbitro Principal en mismo evento se bloquea desde vista
+        arb2 = ArbitroService.crear(
+            'Laura', 'Paz', 'laura.paz@liga.com', 'ARB-VIEW-02', self.deporte.id
+        )
+        resp_dup = self.client.post(
+            reverse('eventos:asignar_arbitro_evento', args=[self.evento_futuro.id]),
+            {
+                'arbitro': arb2.id,
+                'rol': EventoArbitro.ROL_PRINCIPAL,
+                'observaciones': '',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_dup.status_code, 200)
+        self.assertIsNone(
+            AsignacionArbitroRepository.get_by_evento_y_arbitro(self.evento_futuro.id, arb2.id)
+        )
+
+        # Detalle del árbitro muestra evento asignado
+        resp_det = self.client.get(reverse('eventos:detalle_arbitro', args=[arbitro.id]))
+        self.assertEqual(resp_det.status_code, 200)
+        self.assertContains(resp_det, self.evento_futuro.nombre)
+
+        # ArbitroDeleteView.form_valid() bloquea si tiene asignaciones
+        resp_del_block = self.client.post(
+            reverse('eventos:eliminar_arbitro', args=[arbitro.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_block.status_code, 200)
+        self.assertIsNotNone(ArbitroService.obtener_por_id(arbitro.id))
+
+        # Remover asignación desde vista permite luego eliminar el árbitro
+        asig = AsignacionArbitroRepository.get_by_evento_y_arbitro(self.evento_futuro.id, arbitro.id)
+        resp_rem = self.client.post(
+            reverse('eventos:remover_arbitro_evento', args=[self.evento_futuro.id, asig.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_rem.status_code, 200)
+        self.assertEqual(AsignacionArbitroRepository.get_by_evento(self.evento_futuro.id).count(), 0)
+
+        resp_del_ok = self.client.post(
+            reverse('eventos:eliminar_arbitro', args=[arbitro.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_ok.status_code, 200)
+        self.assertIsNone(ArbitroService.obtener_por_id(arbitro.id))

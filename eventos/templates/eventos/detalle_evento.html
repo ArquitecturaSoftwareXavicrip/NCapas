@@ -252,6 +252,85 @@
             No hay inscripciones registradas en este evento.
         </div>
         {% endif %}
+
+        <div class="card mt-4">
+            <div class="card-body">
+                <h5 class="card-title">Cuerpo Arbitral ({{ asignaciones_arbitros.count }})</h5>
+                {% if not evento.es_pasado %}
+                    <form method="post" action="{% url 'eventos:asignar_arbitro_evento' evento.pk %}" class="row g-3 align-items-end mb-4">
+                        {% csrf_token %}
+                        <div class="col-md-4">
+                            <label for="{{ form_asignacion_arbitro.arbitro.id_for_label }}" class="form-label">
+                                {{ form_asignacion_arbitro.arbitro.label }}
+                            </label>
+                            {{ form_asignacion_arbitro.arbitro }}
+                        </div>
+                        <div class="col-md-3">
+                            <label for="{{ form_asignacion_arbitro.rol.id_for_label }}" class="form-label">
+                                {{ form_asignacion_arbitro.rol.label }}
+                            </label>
+                            {{ form_asignacion_arbitro.rol }}
+                        </div>
+                        <div class="col-md-3">
+                            <label for="{{ form_asignacion_arbitro.observaciones.id_for_label }}" class="form-label">
+                                {{ form_asignacion_arbitro.observaciones.label }}
+                            </label>
+                            {{ form_asignacion_arbitro.observaciones }}
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary w-100">Asignar Árbitro</button>
+                        </div>
+                    </form>
+                {% else %}
+                    <div class="alert alert-secondary mb-3">
+                        Evento pasado: el cuerpo arbitral se encuentra en modo solo lectura.
+                    </div>
+                {% endif %}
+
+                {% if asignaciones_arbitros %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Árbitro</th>
+                                <th>Licencia</th>
+                                <th>Nivel</th>
+                                <th>Rol</th>
+                                <th>Observaciones</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for asignacion in asignaciones_arbitros %}
+                            <tr>
+                                <td>
+                                    <a href="{% url 'eventos:detalle_arbitro' asignacion.arbitro.pk %}">
+                                        <strong>{{ asignacion.arbitro.nombre_completo }}</strong>
+                                    </a>
+                                </td>
+                                <td>{{ asignacion.arbitro.licencia }}</td>
+                                <td>{{ asignacion.arbitro.get_nivel_display }}</td>
+                                <td><span class="badge bg-primary">{{ asignacion.get_rol_display }}</span></td>
+                                <td>{{ asignacion.observaciones|default:"-" }}</td>
+                                <td class="d-flex gap-1">
+                                    <a href="{% url 'eventos:detalle_arbitro' asignacion.arbitro.pk %}" class="btn btn-sm btn-info">Ver</a>
+                                    {% if not evento.es_pasado %}
+                                    <form method="post" action="{% url 'eventos:remover_arbitro_evento' evento.pk asignacion.pk %}" class="d-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Remover</button>
+                                    </form>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted mb-0">No hay árbitros asignados a este evento.</p>
+                {% endif %}
+            </div>
+        </div>
     </div>
 </div>
 {% else %}

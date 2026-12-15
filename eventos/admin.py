@@ -7,6 +7,8 @@ from .models import (
     Sede,
     CategoriaEvento,
     Equipo,
+    Arbitro,
+    EventoArbitro,
 )
 
 
@@ -99,3 +101,35 @@ class EventoParticipanteAdmin(admin.ModelAdmin):
         'observaciones',
     )
     ordering = ('-fecha_inscripcion',)
+
+
+@admin.register(Arbitro)
+class ArbitroAdmin(admin.ModelAdmin):
+    list_display = (
+        'id',
+        'nombre',
+        'apellido',
+        'licencia',
+        'nivel',
+        'deporte',
+        'email',
+        'disponible',
+        'fecha_creacion',
+    )
+    list_filter = ('nivel', 'deporte', 'disponible', 'fecha_creacion')
+    search_fields = ('nombre', 'apellido', 'email', 'licencia', 'observaciones')
+    ordering = ('apellido', 'nombre')
+
+
+@admin.register(EventoArbitro)
+class EventoArbitroAdmin(admin.ModelAdmin):
+    list_display = ('id', 'evento', 'arbitro', 'rol', 'fecha_asignacion')
+    list_filter = ('rol', 'evento', 'fecha_asignacion')
+    search_fields = (
+        'evento__nombre',
+        'arbitro__nombre',
+        'arbitro__apellido',
+        'arbitro__licencia',
+        'observaciones',
+    )
+    ordering = ('-fecha_asignacion',)

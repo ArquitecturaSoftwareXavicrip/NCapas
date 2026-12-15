@@ -10,6 +10,8 @@ from .models import (
     Sede,
     CategoriaEvento,
     Equipo,
+    Arbitro,
+    EventoArbitro,
 )
 
 
@@ -651,4 +653,143 @@ class EquipoMiembroForm(forms.Form):
         widget=forms.Select(attrs={'class': 'form-select'}),
         label='Participante',
     )
+
+
+class ArbitroForm(forms.ModelForm):
+    """Formulario para crear y editar Árbitros / Jueces"""
+
+    class Meta:
+        model = Arbitro
+        fields = [
+            'nombre',
+            'apellido',
+            'email',
+            'telefono',
+            'licencia',
+            'nivel',
+            'deporte',
+            'disponible',
+            'observaciones',
+        ]
+        widgets = {
+            'nombre': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Nombres del árbitro o juez'
+            }),
+            'apellido': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Apellidos del árbitro o juez'
+            }),
+            'email': forms.EmailInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'arbitro@correo.com'
+            }),
+            'telefono': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Teléfono (opcional)'
+            }),
+            'licencia': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Ej: ARB-2026-001'
+            }),
+            'nivel': forms.Select(attrs={'class': 'form-select'}),
+            'deporte': forms.Select(attrs={'class': 'form-select'}),
+            'disponible': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'observaciones': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Observaciones o certificaciones adicionales (opcional)'
+            }),
+        }
+        labels = {
+            'nombre': 'Nombre',
+            'apellido': 'Apellido',
+            'email': 'Email',
+            'telefono': 'Teléfono',
+            'licencia': 'Número de Licencia',
+            'nivel': 'Nivel de Certificación',
+            'deporte': 'Deporte',
+            'disponible': 'Disponible para asignaciones',
+            'observaciones': 'Observaciones',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['deporte'].queryset = Deporte.objects.all().order_by('nombre')
+
+    def validate_unique(self):
+        # La unicidad insensible a mayúsculas de email y licencia se valida en ArbitroService.
+        pass
+
+    def clean_nombre(self):
+        nombre = (self.cleaned_data.get('nombre') or '').strip()
+        if not nombre:
+            raise ValidationError("El nombre del árbitro no puede estar vacío")
+        return nombre
+
+    def clean_apellido(self):
+        apellido = (self.cleaned_data.get('apellido') or '').strip()
+        if not apellido:
+            raise ValidationError("El apellido del árbitro no puede estar vacío")
+        return apellido
+
+    def clean_email(self):
+        email = (self.cleaned_data.get('email') or '').strip().lower()
+        if not email:
+            raise ValidationError("El email del árbitro es obligatorio")
+        return email
+
+    def clean_licencia(self):
+        licencia = (self.cleaned_data.get('licencia') or '').strip().upper()
+        if not licencia:
+            raise ValidationError("El número de licencia no puede estar vacío")
+        if len(licencia) > 50:
+            raise ValidationError("La licencia no puede superar los 50 caracteres")
+        return licencia
+
+    def clean_telefono(self):
+        telefono = self.cleaned_data.get('telefono')
+        return telefono.strip() if telefono is not None else telefono
+
+    def clean_observaciones(self):
+        observaciones = self.cleaned_data.get('observaciones')
+        return observaciones.strip() if observaciones is not None else observaciones
+
+
+class AsignacionArbitroForm(forms.Form):
+    """Formulario rápido para asignar un árbitro a un evento deportivo"""
+    arbitro = forms.ModelChoiceField(
+        queryset=Arbitro.objects.none(),
+        empty_label='Seleccione un árbitro disponible',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label='Árbitro / Juez',
+    )
+    rol = forms.ChoiceField(
+        choices=EventoArbitro.ROLES,
+        initial=EventoArbitro.ROL_PRINCIPAL,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label='Rol en el Evento',
+    )
+    observaciones = forms.CharField(
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Observaciones opcionales'
+        }),
+        label='Observaciones',
+    )
+
+    def __init__(self, *args, deporte_id=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if deporte_id is not None:
+            self.fields['arbitro'].queryset = Arbitro.objects.filter(
+                disponible=True,
+                deporte_id=deporte_id,
+            ).order_by('apellido', 'nombre')
+        else:
+            self.fields['arbitro'].queryset = Arbitro.objects.none()
+
+    def clean_observaciones(self):
+        observaciones = self.cleaned_data.get('observaciones')
+        return observaciones.strip() if observaciones is not None else observaciones
 
