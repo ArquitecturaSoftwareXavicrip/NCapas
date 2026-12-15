@@ -1,0 +1,65 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}{% if object %}Editar{% else %}Nueva{% endif %} Inscripción - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 mx-auto">
+        <h1>{% if object %}Editar Inscripción{% else %}Registrar Nueva Inscripción{% endif %}</h1>
+
+        {% if object %}
+        <div class="alert alert-light border mt-3">
+            <strong>Evento:</strong> {{ object.evento.nombre }} ({{ object.evento.deporte.nombre }})<br>
+            <strong>Participante:</strong> {{ object.participante.nombre_completo }}
+        </div>
+        {% endif %}
+
+        <form method="post" class="mt-4">
+            {% csrf_token %}
+            <div class="mb-3">
+                <label for="{{ form.evento.id_for_label }}" class="form-label">{{ form.evento.label }}</label>
+                {{ form.evento }}
+                {% if form.evento.errors %}
+                    <div class="text-danger">{{ form.evento.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.participante.id_for_label }}" class="form-label">{{ form.participante.label }}</label>
+                {{ form.participante }}
+                {% if form.participante.errors %}
+                    <div class="text-danger">{{ form.participante.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.numero_inscripcion.id_for_label }}" class="form-label">{{ form.numero_inscripcion.label }}</label>
+                {{ form.numero_inscripcion }}
+                {% if form.numero_inscripcion.errors %}
+                    <div class="text-danger">{{ form.numero_inscripcion.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.estado.id_for_label }}" class="form-label">{{ form.estado.label }}</label>
+                {{ form.estado }}
+                {% if form.estado.errors %}
+                    <div class="text-danger">{{ form.estado.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.observaciones.id_for_label }}" class="form-label">{{ form.observaciones.label }}</label>
+                {{ form.observaciones }}
+                {% if form.observaciones.errors %}
+                    <div class="text-danger">{{ form.observaciones.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                {% if object %}
+                    <a href="{% url 'eventos:detalle_inscripcion' object.pk %}" class="btn btn-secondary">Cancelar</a>
+                {% else %}
+                    <a href="{% url 'eventos:lista_inscripciones' %}" class="btn btn-secondary">Cancelar</a>
+                {% endif %}
+                <button type="submit" class="btn btn-primary">{% if object %}Actualizar{% else %}Inscribir{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

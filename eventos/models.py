@@ -57,6 +57,11 @@ class Evento(models.Model):
         related_name='eventos',
         verbose_name="Participantes"
     )
+    cupo_maximo = models.PositiveIntegerField(
+        blank=True,
+        null=True,
+        verbose_name="Cupo Máximo"
+    )
     fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
 
     class Meta:
@@ -67,19 +72,83 @@ class Evento(models.Model):
     def __str__(self):
         return f"{self.nombre} - {self.deporte.nombre}"
 
+    @property
+    def inscritos_activos(self) -> int:
+        return sum(
+            1 for insc in self.inscripciones.all()
+            if insc.estado in EventoParticipante.ESTADOS_ACTIVOS
+        )
+
+    @property
+    def cupos_disponibles(self):
+        if self.cupo_maximo is None:
+            return None
+        return max(self.cupo_maximo - self.inscritos_activos, 0)
+
+    @property
+    def esta_lleno(self) -> bool:
+        return self.cupo_maximo is not None and self.inscritos_activos >= self.cupo_maximo
+
+    @property
+    def es_pasado(self) -> bool:
+        return self.fecha < timezone.now()
+
 
 class EventoParticipante(models.Model):
     """Modelo intermedio para la relación Many-to-Many entre Evento y Participante"""
-    evento = models.ForeignKey(Evento, on_delete=models.CASCADE, verbose_name="Evento")
-    participante = models.ForeignKey(Participante, on_delete=models.CASCADE, verbose_name="Participante")
+    ESTADO_PENDIENTE = 'PENDIENTE'
+    ESTADO_CONFIRMADA = 'CONFIRMADA'
+    ESTADO_CANCELADA = 'CANCELADA'
+    ESTADOS = [
+        (ESTADO_PENDIENTE, 'Pendiente'),
+        (ESTADO_CONFIRMADA, 'Confirmada'),
+        (ESTADO_CANCELADA, 'Cancelada'),
+    ]
+    ESTADOS_ACTIVOS = (ESTADO_PENDIENTE, ESTADO_CONFIRMADA)
+
+    evento = models.ForeignKey(
+        Evento,
+        on_delete=models.CASCADE,
+        related_name='inscripciones',
+        verbose_name="Evento"
+    )
+    participante = models.ForeignKey(
+        Participante,
+        on_delete=models.CASCADE,
+        related_name='inscripciones',
+        verbose_name="Participante"
+    )
     fecha_inscripcion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Inscripción")
-    numero_inscripcion = models.CharField(max_length=50, blank=True, null=True, verbose_name="Número de Inscripción")
+    numero_inscripcion = models.CharField(
+        max_length=50,
+        blank=True,
+        null=True,
+        verbose_name="Número de Inscripción"
+    )
+    estado = models.CharField(
+        max_length=20,
+        choices=ESTADOS,
+        default=ESTADO_CONFIRMADA,
+        verbose_name="Estado"
+    )
+    observaciones = models.TextField(blank=True, null=True, verbose_name="Observaciones")
 
     class Meta:
         verbose_name = "Inscripción"
         verbose_name_plural = "Inscripciones"
         unique_together = ['evento', 'participante']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['evento', 'numero_inscripcion'],
+                condition=models.Q(numero_inscripcion__isnull=False) & ~models.Q(numero_inscripcion=''),
+                name='unique_numero_inscripcion_por_evento',
+            ),
+        ]
         ordering = ['-fecha_inscripcion']
 
     def __str__(self):
         return f"{self.participante.nombre_completo} - {self.evento.nombre}"
+
+    @property
+    def esta_activa(self) -> bool:
+        return self.estado in self.ESTADOS_ACTIVOS

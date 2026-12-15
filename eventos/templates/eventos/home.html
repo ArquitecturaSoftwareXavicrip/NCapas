@@ -11,7 +11,7 @@
 </div>
 
 <div class="row mt-4">
-    <div class="col-md-4 mb-4">
+    <div class="col-md-3 mb-4">
         <div class="card text-center">
             <div class="card-body">
                 <h5 class="card-title">Deportes</h5>
@@ -20,7 +20,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4 mb-4">
+    <div class="col-md-3 mb-4">
         <div class="card text-center">
             <div class="card-body">
                 <h5 class="card-title">Eventos</h5>
@@ -29,12 +29,21 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4 mb-4">
+    <div class="col-md-3 mb-4">
         <div class="card text-center">
             <div class="card-body">
                 <h5 class="card-title">Participantes</h5>
                 <h2 class="text-info">{{ total_participantes }}</h2>
                 <a href="{% url 'eventos:lista_participantes' %}" class="btn btn-info">Ver Participantes</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 mb-4">
+        <div class="card text-center">
+            <div class="card-body">
+                <h5 class="card-title">Inscripciones Activas</h5>
+                <h2 class="text-warning">{{ total_inscripciones_activas }}</h2>
+                <a href="{% url 'eventos:lista_inscripciones' %}" class="btn btn-warning">Ver Inscripciones</a>
             </div>
         </div>
     </div>

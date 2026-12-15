@@ -1,7 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
-from .models import Deporte, Evento, Participante
+from .models import Deporte, Evento, Participante, EventoParticipante
 
 
 class DeporteForm(forms.ModelForm):
@@ -94,7 +94,7 @@ class EventoForm(forms.ModelForm):
 
     class Meta:
         model = Evento
-        fields = ['nombre', 'deporte', 'fecha', 'lugar', 'descripcion']
+        fields = ['nombre', 'deporte', 'fecha', 'lugar', 'cupo_maximo', 'descripcion']
         widgets = {
             'nombre': forms.TextInput(attrs={
                 'class': 'form-control',
@@ -103,13 +103,21 @@ class EventoForm(forms.ModelForm):
             'deporte': forms.Select(attrs={
                 'class': 'form-control'
             }),
-            'fecha': forms.DateTimeInput(attrs={
-                'class': 'form-control',
-                'type': 'datetime-local'
-            }),
+            'fecha': forms.DateTimeInput(
+                format='%Y-%m-%dT%H:%M',
+                attrs={
+                    'class': 'form-control',
+                    'type': 'datetime-local'
+                }
+            ),
             'lugar': forms.TextInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Ingrese el lugar del evento'
+            }),
+            'cupo_maximo': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'min': '1',
+                'placeholder': 'Opcional (dejar vacío para sin límite)'
             }),
             'descripcion': forms.Textarea(attrs={
                 'class': 'form-control',
@@ -122,12 +130,14 @@ class EventoForm(forms.ModelForm):
             'deporte': 'Deporte',
             'fecha': 'Fecha y Hora',
             'lugar': 'Lugar',
+            'cupo_maximo': 'Cupo Máximo',
             'descripcion': 'Descripción'
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['deporte'].queryset = Deporte.objects.all().order_by('nombre')
+        self.fields['fecha'].input_formats = ['%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M']
 
     def clean_nombre(self):
         nombre = self.cleaned_data.get('nombre')
@@ -152,4 +162,114 @@ class EventoForm(forms.ModelForm):
             if fecha < timezone.now():
                 raise ValidationError("No se pueden crear eventos en el pasado")
         return fecha
+
+    def clean_cupo_maximo(self):
+        cupo_maximo = self.cleaned_data.get('cupo_maximo')
+        if cupo_maximo is not None and cupo_maximo < 1:
+            raise ValidationError("El cupo máximo debe ser mayor o igual a 1")
+        return cupo_maximo
+
+
+class InscripcionForm(forms.ModelForm):
+    """Formulario para crear y editar Inscripciones"""
+
+    class Meta:
+        model = EventoParticipante
+        fields = ['evento', 'participante', 'numero_inscripcion', 'estado', 'observaciones']
+        widgets = {
+            'evento': forms.Select(attrs={'class': 'form-select'}),
+            'participante': forms.Select(attrs={'class': 'form-select'}),
+            'numero_inscripcion': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Opcional (se genera automáticamente si se omite)'
+            }),
+            'estado': forms.Select(attrs={'class': 'form-select'}),
+            'observaciones': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Observaciones opcionales'
+            }),
+        }
+        labels = {
+            'evento': 'Evento',
+            'participante': 'Participante',
+            'numero_inscripcion': 'Número de Inscripción',
+            'estado': 'Estado',
+            'observaciones': 'Observaciones',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            self.fields['evento'].queryset = Evento.objects.filter(pk=self.instance.evento_id).select_related('deporte')
+            self.fields['participante'].queryset = Participante.objects.filter(pk=self.instance.participante_id)
+            self.fields['evento'].disabled = True
+            self.fields['participante'].disabled = True
+            self.fields['estado'].choices = EventoParticipante.ESTADOS
+        else:
+            self.fields['evento'].queryset = Evento.objects.filter(
+                fecha__gte=timezone.now()
+            ).select_related('deporte').order_by('fecha')
+            self.fields['participante'].queryset = Participante.objects.all().order_by('apellido', 'nombre')
+            self.fields['estado'].choices = [
+                (EventoParticipante.ESTADO_CONFIRMADA, 'Confirmada'),
+                (EventoParticipante.ESTADO_PENDIENTE, 'Pendiente'),
+            ]
+            self.fields['estado'].initial = EventoParticipante.ESTADO_CONFIRMADA
+
+    def validate_unique(self):
+        # La unicidad de (evento, participante) y numero_inscripcion se valida
+        # en InscripcionService para permitir reactivar inscripciones canceladas.
+        pass
+
+    def clean_numero_inscripcion(self):
+        numero = self.cleaned_data.get('numero_inscripcion')
+        if numero is not None:
+            numero = numero.strip()
+        return numero
+
+    def clean_observaciones(self):
+        observaciones = self.cleaned_data.get('observaciones')
+        if observaciones is not None:
+            observaciones = observaciones.strip()
+        return observaciones
+
+
+class InscripcionRapidaForm(forms.Form):
+    """Formulario rápido para inscribir un participante desde el detalle del evento"""
+    participante = forms.ModelChoiceField(
+        queryset=Participante.objects.all().order_by('apellido', 'nombre'),
+        empty_label='Seleccione un participante',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label='Participante',
+    )
+    numero_inscripcion = forms.CharField(
+        max_length=50,
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Opcional (se genera automáticamente)'
+        }),
+        label='Número de Inscripción',
+    )
+    observaciones = forms.CharField(
+        required=False,
+        widget=forms.TextInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'Observaciones opcionales'
+        }),
+        label='Observaciones',
+    )
+
+    def clean_numero_inscripcion(self):
+        numero = self.cleaned_data.get('numero_inscripcion')
+        if numero is not None:
+            numero = numero.strip()
+        return numero
+
+    def clean_observaciones(self):
+        observaciones = self.cleaned_data.get('observaciones')
+        if observaciones is not None:
+            observaciones = observaciones.strip()
+        return observaciones
 

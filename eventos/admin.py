@@ -20,7 +20,7 @@ class ParticipanteAdmin(admin.ModelAdmin):
 
 @admin.register(Evento)
 class EventoAdmin(admin.ModelAdmin):
-    list_display = ('id', 'nombre', 'deporte', 'fecha', 'lugar', 'fecha_creacion')
+    list_display = ('id', 'nombre', 'deporte', 'fecha', 'lugar', 'cupo_maximo', 'fecha_creacion')
     list_filter = ('deporte', 'fecha', 'fecha_creacion')
     search_fields = ('nombre', 'lugar', 'descripcion')
     ordering = ('-fecha',)
@@ -30,7 +30,13 @@ class EventoAdmin(admin.ModelAdmin):
 
 @admin.register(EventoParticipante)
 class EventoParticipanteAdmin(admin.ModelAdmin):
-    list_display = ('id', 'evento', 'participante', 'fecha_inscripcion', 'numero_inscripcion')
-    list_filter = ('fecha_inscripcion', 'evento')
-    search_fields = ('evento__nombre', 'participante__nombre', 'participante__apellido', 'numero_inscripcion')
+    list_display = ('id', 'evento', 'participante', 'numero_inscripcion', 'estado', 'fecha_inscripcion')
+    list_filter = ('estado', 'fecha_inscripcion', 'evento')
+    search_fields = (
+        'evento__nombre',
+        'participante__nombre',
+        'participante__apellido',
+        'numero_inscripcion',
+        'observaciones',
+    )
     ordering = ('-fecha_inscripcion',)

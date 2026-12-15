@@ -47,6 +47,15 @@
                             <li><a class="dropdown-item" href="{% url 'eventos:crear_participante' %}">Crear</a></li>
                         </ul>
                     </li>
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="inscripcionesDropdown" role="button" data-bs-toggle="dropdown">
+                            Inscripciones
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" href="{% url 'eventos:lista_inscripciones' %}">Listar</a></li>
+                            <li><a class="dropdown-item" href="{% url 'eventos:crear_inscripcion' %}">Crear</a></li>
+                        </ul>
+                    </li>
                 </ul>
             </div>
         </div>
@@ -55,7 +64,7 @@
     <main class="container my-4">
         {% if messages %}
             {% for message in messages %}
-                <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+                <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show" role="alert">
                     {{ message }}
                     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                 </div>

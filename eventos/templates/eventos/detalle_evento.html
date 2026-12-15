@@ -13,6 +13,18 @@
                 <p><strong>Deporte:</strong> {{ evento.deporte.nombre }}</p>
                 <p><strong>Fecha:</strong> {{ evento.fecha|date:"d/m/Y H:i" }}</p>
                 <p><strong>Lugar:</strong> {{ evento.lugar }}</p>
+                <p>
+                    <strong>Cupo:</strong>
+                    {% if evento.cupo_maximo %}
+                        {{ evento.inscritos_activos }} / {{ evento.cupo_maximo }}
+                        (Disponibles: {{ evento.cupos_disponibles }})
+                        {% if evento.esta_lleno %}
+                            <span class="badge bg-danger ms-1">Cupo lleno</span>
+                        {% endif %}
+                    {% else %}
+                        {{ evento.inscritos_activos }} inscritos activos (Sin límite)
+                    {% endif %}
+                </p>
                 <p><strong>Descripción:</strong> {{ evento.descripcion|default:"Sin descripción" }}</p>
                 <p><strong>Fecha de Creación:</strong> {{ evento.fecha_creacion|date:"d/m/Y H:i" }}</p>
             </div>
@@ -32,28 +44,104 @@
 
 <div class="row mt-4">
     <div class="col-12">
-        <h3>Participantes Inscritos ({{ participantes.count }})</h3>
-        {% if participantes %}
+        <div class="card mb-4">
+            <div class="card-body">
+                <h5 class="card-title">Inscribir Participante</h5>
+                {% if evento.es_pasado %}
+                    <div class="alert alert-secondary mb-0">
+                        Este evento ya pasó; no se permiten nuevas inscripciones ni modificaciones.
+                    </div>
+                {% elif evento.esta_lleno %}
+                    <div class="alert alert-warning mb-0">
+                        El evento ha alcanzado su cupo máximo ({{ evento.cupo_maximo }}).
+                    </div>
+                {% else %}
+                    <form method="post" action="{% url 'eventos:inscribir_en_evento' evento.pk %}" class="row g-3 align-items-end">
+                        {% csrf_token %}
+                        <div class="col-md-4">
+                            <label for="{{ form_inscripcion_rapida.participante.id_for_label }}" class="form-label">
+                                {{ form_inscripcion_rapida.participante.label }}
+                            </label>
+                            {{ form_inscripcion_rapida.participante }}
+                        </div>
+                        <div class="col-md-3">
+                            <label for="{{ form_inscripcion_rapida.numero_inscripcion.id_for_label }}" class="form-label">
+                                {{ form_inscripcion_rapida.numero_inscripcion.label }}
+                            </label>
+                            {{ form_inscripcion_rapida.numero_inscripcion }}
+                        </div>
+                        <div class="col-md-3">
+                            <label for="{{ form_inscripcion_rapida.observaciones.id_for_label }}" class="form-label">
+                                {{ form_inscripcion_rapida.observaciones.label }}
+                            </label>
+                            {{ form_inscripcion_rapida.observaciones }}
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary w-100">Inscribir</button>
+                        </div>
+                    </form>
+                {% endif %}
+            </div>
+        </div>
+
+        <h3>Inscripciones ({{ inscripciones.count }})</h3>
+        {% if inscripciones %}
         <div class="table-responsive">
             <table class="table table-striped">
                 <thead>
                     <tr>
-                        <th>Nombre</th>
-                        <th>Apellido</th>
+                        <th>Número</th>
+                        <th>Participante</th>
                         <th>Email</th>
-                        <th>Teléfono</th>
+                        <th>Fecha Inscripción</th>
+                        <th>Estado</th>
                         <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for participante in participantes %}
+                    {% for inscripcion in inscripciones %}
                     <tr>
-                        <td>{{ participante.nombre }}</td>
-                        <td>{{ participante.apellido }}</td>
-                        <td>{{ participante.email }}</td>
-                        <td>{{ participante.telefono|default:"-" }}</td>
+                        <td><strong>{{ inscripcion.numero_inscripcion|default:"-" }}</strong></td>
                         <td>
-                            <a href="{% url 'eventos:detalle_participante' participante.pk %}" class="btn btn-sm btn-info">Ver</a>
+                            <a href="{% url 'eventos:detalle_participante' inscripcion.participante.pk %}">
+                                {{ inscripcion.participante.nombre_completo }}
+                            </a>
+                        </td>
+                        <td>{{ inscripcion.participante.email }}</td>
+                        <td>{{ inscripcion.fecha_inscripcion|date:"d/m/Y H:i" }}</td>
+                        <td>
+                            {% if inscripcion.estado == 'CONFIRMADA' %}
+                                <span class="badge bg-success">{{ inscripcion.get_estado_display }}</span>
+                            {% elif inscripcion.estado == 'PENDIENTE' %}
+                                <span class="badge bg-warning text-dark">{{ inscripcion.get_estado_display }}</span>
+                            {% else %}
+                                <span class="badge bg-secondary">{{ inscripcion.get_estado_display }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="d-flex flex-wrap gap-1">
+                            <a href="{% url 'eventos:detalle_inscripcion' inscripcion.pk %}" class="btn btn-sm btn-info">Ver</a>
+                            {% if not evento.es_pasado %}
+                                {% if inscripcion.estado != 'CONFIRMADA' %}
+                                <form method="post" action="{% url 'eventos:cambiar_estado_inscripcion' inscripcion.pk %}" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="estado" value="CONFIRMADA">
+                                    <input type="hidden" name="next" value="{{ request.path }}">
+                                    <button type="submit" class="btn btn-sm btn-success">Confirmar</button>
+                                </form>
+                                {% endif %}
+                                {% if inscripcion.estado != 'CANCELADA' %}
+                                <form method="post" action="{% url 'eventos:cambiar_estado_inscripcion' inscripcion.pk %}" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="estado" value="CANCELADA">
+                                    <input type="hidden" name="next" value="{{ request.path }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">Cancelar</button>
+                                </form>
+                                {% endif %}
+                                <form method="post" action="{% url 'eventos:desinscribir_de_evento' evento.pk inscripcion.participante.pk %}" class="d-inline">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-danger">Desinscribir</button>
+                                </form>
+                            {% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -62,7 +150,7 @@
         </div>
         {% else %}
         <div class="alert alert-info">
-            No hay participantes inscritos en este evento.
+            No hay inscripciones registradas en este evento.
         </div>
         {% endif %}
     </div>

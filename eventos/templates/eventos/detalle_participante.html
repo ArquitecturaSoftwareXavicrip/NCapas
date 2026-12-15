@@ -30,30 +30,41 @@
     </div>
 </div>
 
-{% if eventos %}
+{% if inscripciones %}
 <div class="row mt-4">
     <div class="col-12">
-        <h3>Eventos Inscritos ({{ eventos.count }})</h3>
+        <h3>Inscripciones en Eventos ({{ inscripciones.count }})</h3>
         <div class="table-responsive">
             <table class="table table-striped">
                 <thead>
                     <tr>
-                        <th>Nombre</th>
+                        <th>Número</th>
+                        <th>Evento</th>
                         <th>Deporte</th>
-                        <th>Fecha</th>
-                        <th>Lugar</th>
+                        <th>Fecha del Evento</th>
+                        <th>Estado</th>
                         <th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for evento in eventos %}
+                    {% for inscripcion in inscripciones %}
                     <tr>
-                        <td>{{ evento.nombre }}</td>
-                        <td>{{ evento.deporte.nombre }}</td>
-                        <td>{{ evento.fecha|date:"d/m/Y H:i" }}</td>
-                        <td>{{ evento.lugar }}</td>
+                        <td><strong>{{ inscripcion.numero_inscripcion|default:"-" }}</strong></td>
+                        <td>{{ inscripcion.evento.nombre }}</td>
+                        <td>{{ inscripcion.evento.deporte.nombre }}</td>
+                        <td>{{ inscripcion.evento.fecha|date:"d/m/Y H:i" }}</td>
                         <td>
-                            <a href="{% url 'eventos:detalle_evento' evento.pk %}" class="btn btn-sm btn-info">Ver</a>
+                            {% if inscripcion.estado == 'CONFIRMADA' %}
+                                <span class="badge bg-success">{{ inscripcion.get_estado_display }}</span>
+                            {% elif inscripcion.estado == 'PENDIENTE' %}
+                                <span class="badge bg-warning text-dark">{{ inscripcion.get_estado_display }}</span>
+                            {% else %}
+                                <span class="badge bg-secondary">{{ inscripcion.get_estado_display }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'eventos:detalle_inscripcion' inscripcion.pk %}" class="btn btn-sm btn-info">Ver Inscripción</a>
+                            <a href="{% url 'eventos:detalle_evento' inscripcion.evento.pk %}" class="btn btn-sm btn-outline-primary">Ver Evento</a>
                         </td>
                     </tr>
                     {% endfor %}

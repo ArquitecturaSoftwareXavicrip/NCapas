@@ -119,13 +119,19 @@ class EventoRepository:
     @staticmethod
     def get_all() -> QuerySet[Evento]:
         """Obtener todos los eventos"""
-        return Evento.objects.select_related('deporte').prefetch_related('participantes').all()
+        return Evento.objects.select_related('deporte').prefetch_related(
+            'participantes',
+            'inscripciones__participante',
+        ).all()
 
     @staticmethod
     def get_by_id(evento_id: int) -> Optional[Evento]:
         """Obtener un evento por su ID"""
         try:
-            return Evento.objects.select_related('deporte').prefetch_related('participantes').get(pk=evento_id)
+            return Evento.objects.select_related('deporte').prefetch_related(
+                'participantes',
+                'inscripciones__participante',
+            ).get(pk=evento_id)
         except Evento.DoesNotExist:
             return None
 
@@ -147,19 +153,22 @@ class EventoRepository:
         return Evento.objects.filter(fecha__lt=timezone.now()).select_related('deporte')
 
     @staticmethod
-    def create(nombre: str, deporte_id: int, fecha, lugar: str, descripcion: str = None) -> Evento:
+    def create(nombre: str, deporte_id: int, fecha, lugar: str,
+               descripcion: str = None, cupo_maximo: int = None) -> Evento:
         """Crear un nuevo evento"""
         return Evento.objects.create(
             nombre=nombre,
             deporte_id=deporte_id,
             fecha=fecha,
             lugar=lugar,
-            descripcion=descripcion
+            descripcion=descripcion,
+            cupo_maximo=cupo_maximo
         )
 
     @staticmethod
     def update(evento: Evento, nombre: str = None, deporte_id: int = None,
-               fecha=None, lugar: str = None, descripcion: str = None) -> Evento:
+               fecha=None, lugar: str = None, descripcion: str = None,
+               cupo_maximo: int = None, actualizar_cupo: bool = False) -> Evento:
         """Actualizar un evento existente"""
         if nombre:
             evento.nombre = nombre
@@ -171,6 +180,8 @@ class EventoRepository:
             evento.lugar = lugar
         if descripcion is not None:
             evento.descripcion = descripcion
+        if actualizar_cupo or cupo_maximo is not None:
+            evento.cupo_maximo = cupo_maximo
         evento.save()
         return evento
 
@@ -187,11 +198,9 @@ class EventoRepository:
     @staticmethod
     def agregar_participante(evento_id: int, participante_id: int, numero_inscripcion: str = None) -> EventoParticipante:
         """Agregar un participante a un evento"""
-        evento = Evento.objects.get(pk=evento_id)
-        participante = Participante.objects.get(pk=participante_id)
-        return EventoParticipante.objects.create(
-            evento=evento,
-            participante=participante,
+        return InscripcionRepository.create(
+            evento_id=evento_id,
+            participante_id=participante_id,
             numero_inscripcion=numero_inscripcion
         )
 
@@ -200,6 +209,136 @@ class EventoRepository:
         """Remover un participante de un evento"""
         try:
             inscripcion = EventoParticipante.objects.get(evento_id=evento_id, participante_id=participante_id)
+            inscripcion.delete()
+            return True
+        except EventoParticipante.DoesNotExist:
+            return False
+
+
+class InscripcionRepository:
+    """Repositorio para operaciones de acceso a datos de EventoParticipante (Inscripción)"""
+
+    @staticmethod
+    def _base_queryset() -> QuerySet[EventoParticipante]:
+        return EventoParticipante.objects.select_related(
+            'evento',
+            'evento__deporte',
+            'participante',
+        )
+
+    @staticmethod
+    def get_all() -> QuerySet[EventoParticipante]:
+        """Obtener todas las inscripciones"""
+        return InscripcionRepository._base_queryset().all()
+
+    @staticmethod
+    def get_filtradas(evento_id: int = None, participante_id: int = None,
+                      estado: str = None) -> QuerySet[EventoParticipante]:
+        """Obtener inscripciones filtradas por evento, participante y/o estado"""
+        qs = InscripcionRepository._base_queryset().all()
+        if evento_id:
+            qs = qs.filter(evento_id=evento_id)
+        if participante_id:
+            qs = qs.filter(participante_id=participante_id)
+        if estado:
+            qs = qs.filter(estado=estado)
+        return qs
+
+    @staticmethod
+    def get_by_id(inscripcion_id: int) -> Optional[EventoParticipante]:
+        """Obtener una inscripción por su ID"""
+        try:
+            return InscripcionRepository._base_queryset().get(pk=inscripcion_id)
+        except EventoParticipante.DoesNotExist:
+            return None
+
+    @staticmethod
+    def get_by_evento(evento_id: int) -> QuerySet[EventoParticipante]:
+        """Obtener inscripciones de un evento"""
+        return InscripcionRepository._base_queryset().filter(evento_id=evento_id)
+
+    @staticmethod
+    def get_by_participante(participante_id: int) -> QuerySet[EventoParticipante]:
+        """Obtener inscripciones de un participante"""
+        return InscripcionRepository._base_queryset().filter(participante_id=participante_id)
+
+    @staticmethod
+    def get_by_evento_y_participante(evento_id: int, participante_id: int) -> Optional[EventoParticipante]:
+        """Obtener la inscripción por par evento-participante"""
+        return InscripcionRepository._base_queryset().filter(
+            evento_id=evento_id,
+            participante_id=participante_id,
+        ).first()
+
+    @staticmethod
+    def get_by_evento_y_numero(evento_id: int, numero_inscripcion: str,
+                               exclude_id: int = None) -> Optional[EventoParticipante]:
+        """Buscar inscripción por número dentro de un evento"""
+        qs = EventoParticipante.objects.filter(
+            evento_id=evento_id,
+            numero_inscripcion=numero_inscripcion,
+        )
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        return qs.first()
+
+    @staticmethod
+    def get_numeros_por_evento(evento_id: int) -> set:
+        """Obtener el conjunto de números de inscripción ya asignados en un evento"""
+        return set(
+            EventoParticipante.objects.filter(evento_id=evento_id)
+            .exclude(numero_inscripcion__isnull=True)
+            .exclude(numero_inscripcion='')
+            .values_list('numero_inscripcion', flat=True)
+        )
+
+    @staticmethod
+    def count_activas_por_evento(evento_id: int) -> int:
+        """Contar inscripciones activas (Pendiente/Confirmada) en un evento"""
+        return EventoParticipante.objects.filter(
+            evento_id=evento_id,
+            estado__in=EventoParticipante.ESTADOS_ACTIVOS,
+        ).count()
+
+    @staticmethod
+    def count_activas_totales() -> int:
+        """Contar total de inscripciones activas en el sistema"""
+        return EventoParticipante.objects.filter(
+            estado__in=EventoParticipante.ESTADOS_ACTIVOS,
+        ).count()
+
+    @staticmethod
+    def create(evento_id: int, participante_id: int, numero_inscripcion: str = None,
+               estado: str = EventoParticipante.ESTADO_CONFIRMADA,
+               observaciones: str = None) -> EventoParticipante:
+        """Crear una nueva inscripción"""
+        return EventoParticipante.objects.create(
+            evento_id=evento_id,
+            participante_id=participante_id,
+            numero_inscripcion=numero_inscripcion,
+            estado=estado,
+            observaciones=observaciones,
+        )
+
+    @staticmethod
+    def update(inscripcion: EventoParticipante, numero_inscripcion: str = None,
+               estado: str = None, observaciones: str = None,
+               actualizar_observaciones: bool = False) -> EventoParticipante:
+        """Actualizar una inscripción existente"""
+        if numero_inscripcion is not None:
+            inscripcion.numero_inscripcion = numero_inscripcion
+        if estado is not None:
+            inscripcion.estado = estado
+        if actualizar_observaciones or observaciones is not None:
+            inscripcion.observaciones = observaciones
+        inscripcion.save()
+        return inscripcion
+
+    @staticmethod
+    def delete(inscripcion_id: int) -> bool:
+        """Eliminar una inscripción por su ID"""
+        try:
+            inscripcion = EventoParticipante.objects.get(pk=inscripcion_id)
             inscripcion.delete()
             return True
         except EventoParticipante.DoesNotExist:

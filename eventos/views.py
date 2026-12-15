@@ -1,11 +1,20 @@
-from django.shortcuts import render, redirect, get_object_or_404
+from django.shortcuts import render, redirect
 from django.views.generic import ListView, CreateView, DetailView, UpdateView, DeleteView
+from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.urls import reverse_lazy
 from django.core.exceptions import ValidationError
-from .models import Deporte, Evento, Participante
-from .forms import DeporteForm, EventoForm, ParticipanteForm
-from .services import DeporteService, EventoService, ParticipanteService
+from django.utils.http import url_has_allowed_host_and_scheme
+from .models import Deporte, Evento, Participante, EventoParticipante
+from .forms import DeporteForm, EventoForm, ParticipanteForm, InscripcionForm, InscripcionRapidaForm
+from .services import DeporteService, EventoService, ParticipanteService, InscripcionService
+
+
+def _mensaje_error(exc: ValidationError) -> str:
+    """Extraer mensaje legible en español desde ValidationError."""
+    if hasattr(exc, 'messages') and exc.messages:
+        return ' '.join(exc.messages)
+    return str(exc)
 
 
 # ==================== VISTAS PARA DEPORTES ====================
@@ -152,6 +161,7 @@ class ParticipanteDetailView(DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if self.object:
+            context['inscripciones'] = InscripcionService.obtener_por_participante(self.object.id)
             context['eventos'] = self.object.eventos.all()
         return context
 
@@ -226,18 +236,20 @@ class EventoCreateView(CreateView):
             deporte_id = form.cleaned_data['deporte'].id
             fecha = form.cleaned_data['fecha']
             lugar = form.cleaned_data['lugar']
+            cupo_maximo = form.cleaned_data.get('cupo_maximo')
             descripcion = form.cleaned_data.get('descripcion', '')
             EventoService.crear(
                 nombre=nombre,
                 deporte_id=deporte_id,
                 fecha=fecha,
                 lugar=lugar,
-                descripcion=descripcion
+                descripcion=descripcion,
+                cupo_maximo=cupo_maximo,
             )
             messages.success(self.request, f'Evento "{nombre}" creado exitosamente.')
             return redirect(self.success_url)
         except ValidationError as e:
-            messages.error(self.request, str(e))
+            messages.error(self.request, _mensaje_error(e))
             return self.form_invalid(form)
 
 
@@ -258,8 +270,10 @@ class EventoDetailView(DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if self.object:
+            context['inscripciones'] = InscripcionService.obtener_por_evento(self.object.id)
             context['participantes'] = self.object.participantes.all()
             context['todos_participantes'] = ParticipanteService.obtener_todos()
+            context['form_inscripcion_rapida'] = InscripcionRapidaForm()
         return context
 
 
@@ -277,6 +291,7 @@ class EventoUpdateView(UpdateView):
             deporte_id = form.cleaned_data.get('deporte').id if form.cleaned_data.get('deporte') else None
             fecha = form.cleaned_data.get('fecha')
             lugar = form.cleaned_data.get('lugar')
+            cupo_maximo = form.cleaned_data.get('cupo_maximo')
             descripcion = form.cleaned_data.get('descripcion')
             EventoService.actualizar(
                 evento_id,
@@ -284,12 +299,14 @@ class EventoUpdateView(UpdateView):
                 deporte_id=deporte_id,
                 fecha=fecha,
                 lugar=lugar,
-                descripcion=descripcion
+                descripcion=descripcion,
+                cupo_maximo=cupo_maximo,
+                actualizar_cupo=True,
             )
             messages.success(self.request, 'Evento actualizado exitosamente.')
             return redirect(self.success_url)
         except ValidationError as e:
-            messages.error(self.request, str(e))
+            messages.error(self.request, _mensaje_error(e))
             return self.form_invalid(form)
 
 
@@ -306,8 +323,197 @@ class EventoDeleteView(DeleteView):
             messages.success(self.request, 'Evento eliminado exitosamente.')
             return redirect(self.success_url)
         except ValidationError as e:
-            messages.error(self.request, str(e))
+            messages.error(self.request, _mensaje_error(e))
             return redirect(self.success_url)
+
+
+# ==================== VISTAS PARA INSCRIPCIONES ====================
+
+def _parse_optional_int(raw_value: str):
+    if not raw_value:
+        return None
+    try:
+        return int(raw_value)
+    except (TypeError, ValueError):
+        return None
+
+
+class InscripcionListView(ListView):
+    """Vista centralizada para listar y filtrar inscripciones"""
+    model = EventoParticipante
+    template_name = 'eventos/lista_inscripciones.html'
+    context_object_name = 'inscripciones'
+
+    def get_queryset(self):
+        evento_id = _parse_optional_int(self.request.GET.get('evento'))
+        participante_id = _parse_optional_int(self.request.GET.get('participante'))
+        estado = self.request.GET.get('estado') or None
+        return InscripcionService.obtener_filtradas(
+            evento_id=evento_id,
+            participante_id=participante_id,
+            estado=estado,
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['eventos_filtro'] = EventoService.obtener_todos()
+        context['participantes_filtro'] = ParticipanteService.obtener_todos()
+        context['estados_filtro'] = EventoParticipante.ESTADOS
+        context['filtro_evento'] = self.request.GET.get('evento', '')
+        context['filtro_participante'] = self.request.GET.get('participante', '')
+        context['filtro_estado'] = self.request.GET.get('estado', '')
+        return context
+
+
+class InscripcionCreateView(CreateView):
+    """Vista para crear una nueva inscripción"""
+    model = EventoParticipante
+    form_class = InscripcionForm
+    template_name = 'eventos/crear_inscripcion.html'
+
+    def form_valid(self, form):
+        try:
+            inscripcion = InscripcionService.crear(
+                evento_id=form.cleaned_data['evento'].id,
+                participante_id=form.cleaned_data['participante'].id,
+                numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
+                estado=form.cleaned_data.get('estado') or EventoParticipante.ESTADO_CONFIRMADA,
+                observaciones=form.cleaned_data.get('observaciones'),
+            )
+            messages.success(
+                self.request,
+                f'Inscripción "{inscripcion.numero_inscripcion}" registrada exitosamente.'
+            )
+            return redirect('eventos:detalle_evento', pk=inscripcion.evento_id)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class InscripcionDetailView(DetailView):
+    """Vista para ver los detalles de una inscripción"""
+    model = EventoParticipante
+    template_name = 'eventos/detalle_inscripcion.html'
+    context_object_name = 'inscripcion'
+
+    def get_object(self):
+        inscripcion_id = self.kwargs.get('pk')
+        inscripcion = InscripcionService.obtener_por_id(inscripcion_id)
+        if not inscripcion:
+            messages.error(self.request, 'Inscripción no encontrada.')
+            return None
+        return inscripcion
+
+
+class InscripcionUpdateView(UpdateView):
+    """Vista para editar estado, número y observaciones de una inscripción"""
+    model = EventoParticipante
+    form_class = InscripcionForm
+    template_name = 'eventos/crear_inscripcion.html'
+
+    def get_object(self):
+        inscripcion_id = self.kwargs.get('pk')
+        inscripcion = InscripcionService.obtener_por_id(inscripcion_id)
+        if not inscripcion:
+            messages.error(self.request, 'Inscripción no encontrada.')
+            return None
+        return inscripcion
+
+    def form_valid(self, form):
+        try:
+            inscripcion = InscripcionService.actualizar(
+                inscripcion_id=self.kwargs.get('pk'),
+                numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
+                estado=form.cleaned_data.get('estado'),
+                observaciones=form.cleaned_data.get('observaciones'),
+                actualizar_observaciones=True,
+            )
+            messages.success(self.request, 'Inscripción actualizada exitosamente.')
+            return redirect('eventos:detalle_inscripcion', pk=inscripcion.pk)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class InscripcionDeleteView(DeleteView):
+    """Vista para confirmar y eliminar (desinscribir) una inscripción"""
+    model = EventoParticipante
+    template_name = 'eventos/eliminar_inscripcion.html'
+    context_object_name = 'inscripcion'
+
+    def get_object(self):
+        return InscripcionService.obtener_por_id(self.kwargs.get('pk'))
+
+    def form_valid(self, form):
+        inscripcion = self.object
+        if not inscripcion:
+            messages.error(self.request, 'Inscripción no encontrada.')
+            return redirect('eventos:lista_eventos')
+        evento_id = inscripcion.evento_id
+        try:
+            InscripcionService.eliminar(inscripcion.pk)
+            messages.success(self.request, 'Participante desinscrito exitosamente.')
+            return redirect('eventos:detalle_evento', pk=evento_id)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return redirect('eventos:detalle_inscripcion', pk=inscripcion.pk)
+
+
+@require_POST
+def inscripcion_cambiar_estado(request, pk):
+    """Acción rápida para actualizar el estado de una inscripción"""
+    nuevo_estado = (request.POST.get('estado') or '').strip()
+    next_url = (request.POST.get('next') or '').strip()
+    inscripcion = InscripcionService.obtener_por_id(pk)
+    try:
+        inscripcion = InscripcionService.cambiar_estado(pk, nuevo_estado)
+        messages.success(
+            request,
+            f'Estado de la inscripción actualizado a "{inscripcion.get_estado_display()}".'
+        )
+    except ValidationError as e:
+        messages.error(request, _mensaje_error(e))
+
+    if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return redirect(next_url)
+    if inscripcion:
+        return redirect('eventos:detalle_evento', pk=inscripcion.evento_id)
+    return redirect('eventos:lista_inscripciones')
+
+
+@require_POST
+def evento_inscribir_participante(request, pk):
+    """Acción rápida para inscribir un participante desde el detalle del evento"""
+    form = InscripcionRapidaForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, 'Seleccione un participante válido para inscribir.')
+        return redirect('eventos:detalle_evento', pk=pk)
+
+    try:
+        inscripcion = InscripcionService.crear(
+            evento_id=pk,
+            participante_id=form.cleaned_data['participante'].id,
+            numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
+            observaciones=form.cleaned_data.get('observaciones'),
+        )
+        messages.success(
+            request,
+            f'Participante inscrito con número "{inscripcion.numero_inscripcion}".'
+        )
+    except ValidationError as e:
+        messages.error(request, _mensaje_error(e))
+    return redirect('eventos:detalle_evento', pk=pk)
+
+
+@require_POST
+def evento_desinscribir_participante(request, pk, participante_id):
+    """Acción rápida para desinscribir a un participante desde el detalle del evento"""
+    try:
+        InscripcionService.eliminar_por_evento_y_participante(pk, participante_id)
+        messages.success(request, 'Participante desinscrito exitosamente.')
+    except ValidationError as e:
+        messages.error(request, _mensaje_error(e))
+    return redirect('eventos:detalle_evento', pk=pk)
 
 
 # ==================== VISTA PRINCIPAL ====================
@@ -318,6 +524,7 @@ def home(request):
         'total_deportes': DeporteService.obtener_todos().count(),
         'total_eventos': EventoService.obtener_todos().count(),
         'total_participantes': ParticipanteService.obtener_todos().count(),
+        'total_inscripciones_activas': InscripcionService.contar_activas_totales(),
         'eventos_futuros': EventoService.obtener_futuros()[:5],
     }
     return render(request, 'eventos/home.html', context)
