@@ -1,0 +1,90 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}{% if object %}Editar{% else %}Crear{% endif %} Categoría - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 mx-auto">
+        <h1>{% if object %}Editar Categoría{% else %}Crear Nueva Categoría{% endif %}</h1>
+
+        {% if object %}
+        <div class="alert alert-light border mt-3">
+            <strong>Evento:</strong> {{ object.evento.nombre }} ({{ object.evento.deporte.nombre }})
+        </div>
+        {% endif %}
+
+        <form method="post" class="mt-4">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+            {% endif %}
+
+            <div class="mb-3">
+                <label for="{{ form.evento.id_for_label }}" class="form-label">{{ form.evento.label }}</label>
+                {{ form.evento }}
+                {% if form.evento.errors %}
+                    <div class="text-danger">{{ form.evento.errors }}</div>
+                {% endif %}
+            </div>
+
+            <div class="row">
+                <div class="col-md-8 mb-3">
+                    <label for="{{ form.nombre.id_for_label }}" class="form-label">{{ form.nombre.label }}</label>
+                    {{ form.nombre }}
+                    {% if form.nombre.errors %}
+                        <div class="text-danger">{{ form.nombre.errors }}</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label for="{{ form.genero.id_for_label }}" class="form-label">{{ form.genero.label }}</label>
+                    {{ form.genero }}
+                    {% if form.genero.errors %}
+                        <div class="text-danger">{{ form.genero.errors }}</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    <label for="{{ form.edad_minima.id_for_label }}" class="form-label">{{ form.edad_minima.label }}</label>
+                    {{ form.edad_minima }}
+                    {% if form.edad_minima.errors %}
+                        <div class="text-danger">{{ form.edad_minima.errors }}</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label for="{{ form.edad_maxima.id_for_label }}" class="form-label">{{ form.edad_maxima.label }}</label>
+                    {{ form.edad_maxima }}
+                    {% if form.edad_maxima.errors %}
+                        <div class="text-danger">{{ form.edad_maxima.errors }}</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label for="{{ form.cupo_maximo.id_for_label }}" class="form-label">{{ form.cupo_maximo.label }}</label>
+                    {{ form.cupo_maximo }}
+                    {% if form.cupo_maximo.errors %}
+                        <div class="text-danger">{{ form.cupo_maximo.errors }}</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label for="{{ form.descripcion.id_for_label }}" class="form-label">{{ form.descripcion.label }}</label>
+                {{ form.descripcion }}
+                {% if form.descripcion.errors %}
+                    <div class="text-danger">{{ form.descripcion.errors }}</div>
+                {% endif %}
+            </div>
+
+            <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                {% if object %}
+                    <a href="{% url 'eventos:detalle_categoria' object.pk %}" class="btn btn-secondary">Cancelar</a>
+                {% else %}
+                    <a href="{% url 'eventos:lista_categorias' %}" class="btn btn-secondary">Cancelar</a>
+                {% endif %}
+                <button type="submit" class="btn btn-primary">{% if object %}Actualizar{% else %}Crear{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

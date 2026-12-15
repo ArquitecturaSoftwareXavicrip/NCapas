@@ -5,7 +5,14 @@ from django.contrib import messages
 from django.urls import reverse_lazy
 from django.core.exceptions import ValidationError
 from django.utils.http import url_has_allowed_host_and_scheme
-from .models import Deporte, Evento, Participante, EventoParticipante, Sede
+from .models import (
+    Deporte,
+    Evento,
+    Participante,
+    EventoParticipante,
+    Sede,
+    CategoriaEvento,
+)
 from .forms import (
     DeporteForm,
     EventoForm,
@@ -13,6 +20,7 @@ from .forms import (
     InscripcionForm,
     InscripcionRapidaForm,
     SedeForm,
+    CategoriaEventoForm,
 )
 from .services import (
     DeporteService,
@@ -20,6 +28,7 @@ from .services import (
     ParticipanteService,
     InscripcionService,
     SedeService,
+    CategoriaEventoService,
 )
 
 
@@ -286,9 +295,10 @@ class EventoDetailView(DetailView):
         context = super().get_context_data(**kwargs)
         if self.object:
             context['inscripciones'] = InscripcionService.obtener_por_evento(self.object.id)
+            context['categorias'] = CategoriaEventoService.obtener_por_evento(self.object.id)
             context['participantes'] = self.object.participantes.all()
             context['todos_participantes'] = ParticipanteService.obtener_todos()
-            context['form_inscripcion_rapida'] = InscripcionRapidaForm()
+            context['form_inscripcion_rapida'] = InscripcionRapidaForm(evento_id=self.object.id)
         return context
 
 
@@ -391,12 +401,14 @@ class InscripcionCreateView(CreateView):
 
     def form_valid(self, form):
         try:
+            categoria = form.cleaned_data.get('categoria')
             inscripcion = InscripcionService.crear(
                 evento_id=form.cleaned_data['evento'].id,
                 participante_id=form.cleaned_data['participante'].id,
                 numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
                 estado=form.cleaned_data.get('estado') or EventoParticipante.ESTADO_CONFIRMADA,
                 observaciones=form.cleaned_data.get('observaciones'),
+                categoria_id=categoria.id if categoria else None,
             )
             messages.success(
                 self.request,
@@ -439,12 +451,15 @@ class InscripcionUpdateView(UpdateView):
 
     def form_valid(self, form):
         try:
+            categoria = form.cleaned_data.get('categoria')
             inscripcion = InscripcionService.actualizar(
                 inscripcion_id=self.kwargs.get('pk'),
                 numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
                 estado=form.cleaned_data.get('estado'),
                 observaciones=form.cleaned_data.get('observaciones'),
                 actualizar_observaciones=True,
+                categoria_id=categoria.id if categoria else None,
+                actualizar_categoria=True,
             )
             messages.success(self.request, 'Inscripción actualizada exitosamente.')
             return redirect('eventos:detalle_inscripcion', pk=inscripcion.pk)
@@ -502,17 +517,19 @@ def inscripcion_cambiar_estado(request, pk):
 @require_POST
 def evento_inscribir_participante(request, pk):
     """Acción rápida para inscribir un participante desde el detalle del evento"""
-    form = InscripcionRapidaForm(request.POST)
+    form = InscripcionRapidaForm(request.POST, evento_id=pk)
     if not form.is_valid():
         messages.error(request, 'Seleccione un participante válido para inscribir.')
         return redirect('eventos:detalle_evento', pk=pk)
 
     try:
+        categoria = form.cleaned_data.get('categoria')
         inscripcion = InscripcionService.crear(
             evento_id=pk,
             participante_id=form.cleaned_data['participante'].id,
             numero_inscripcion=form.cleaned_data.get('numero_inscripcion'),
             observaciones=form.cleaned_data.get('observaciones'),
+            categoria_id=categoria.id if categoria else None,
         )
         messages.success(
             request,
@@ -665,6 +682,150 @@ class SedeDeleteView(DeleteView):
         except ValidationError as e:
             messages.error(self.request, _mensaje_error(e))
             return redirect('eventos:detalle_sede', pk=sede.pk)
+
+
+# ==================== VISTAS PARA CATEGORÍAS POR EVENTO ====================
+
+def _parse_optional_int(raw_value: str):
+    if not raw_value:
+        return None
+    try:
+        return int(raw_value)
+    except ValueError:
+        return None
+
+
+class CategoriaEventoListView(ListView):
+    """Vista para listar y filtrar categorías por evento"""
+    model = CategoriaEvento
+    template_name = 'eventos/lista_categorias.html'
+    context_object_name = 'categorias'
+
+    def get_queryset(self):
+        evento_id = _parse_optional_int(self.request.GET.get('evento', '').strip())
+        genero = self.request.GET.get('genero', '').strip() or None
+        return CategoriaEventoService.obtener_filtradas(evento_id=evento_id, genero=genero)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['eventos_filtro'] = EventoService.obtener_todos()
+        context['generos_filtro'] = CategoriaEvento.GENEROS
+        context['filtro_evento'] = self.request.GET.get('evento', '')
+        context['filtro_genero'] = self.request.GET.get('genero', '')
+        return context
+
+
+class CategoriaEventoCreateView(CreateView):
+    """Vista para crear una nueva categoría de evento"""
+    model = CategoriaEvento
+    form_class = CategoriaEventoForm
+    template_name = 'eventos/crear_categoria.html'
+
+    def get_initial(self):
+        initial = super().get_initial()
+        evento_id = _parse_optional_int(self.request.GET.get('evento', '').strip())
+        if evento_id and EventoService.obtener_por_id(evento_id):
+            initial['evento'] = evento_id
+        return initial
+
+    def form_valid(self, form):
+        try:
+            categoria = CategoriaEventoService.crear(
+                evento_id=form.cleaned_data['evento'].id,
+                nombre=form.cleaned_data['nombre'],
+                genero=form.cleaned_data['genero'],
+                edad_minima=form.cleaned_data.get('edad_minima'),
+                edad_maxima=form.cleaned_data.get('edad_maxima'),
+                cupo_maximo=form.cleaned_data.get('cupo_maximo'),
+                descripcion=form.cleaned_data.get('descripcion'),
+            )
+            messages.success(
+                self.request,
+                f'Categoría "{categoria.nombre}" creada exitosamente.'
+            )
+            return redirect('eventos:detalle_evento', pk=categoria.evento_id)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class CategoriaEventoDetailView(DetailView):
+    """Vista para ver el detalle de una categoría y sus inscripciones asociadas"""
+    model = CategoriaEvento
+    template_name = 'eventos/detalle_categoria.html'
+    context_object_name = 'categoria'
+
+    def get_object(self):
+        categoria = CategoriaEventoService.obtener_por_id(self.kwargs.get('pk'))
+        if not categoria:
+            messages.error(self.request, 'Categoría no encontrada.')
+            return None
+        return categoria
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.object:
+            context['inscripciones'] = InscripcionService.obtener_por_categoria(self.object.id)
+        return context
+
+
+class CategoriaEventoUpdateView(UpdateView):
+    """Vista para editar una categoría de evento existente"""
+    model = CategoriaEvento
+    form_class = CategoriaEventoForm
+    template_name = 'eventos/crear_categoria.html'
+
+    def get_object(self):
+        categoria = CategoriaEventoService.obtener_por_id(self.kwargs.get('pk'))
+        if not categoria:
+            messages.error(self.request, 'Categoría no encontrada.')
+            return None
+        return categoria
+
+    def form_valid(self, form):
+        try:
+            categoria = CategoriaEventoService.actualizar(
+                categoria_id=self.kwargs.get('pk'),
+                nombre=form.cleaned_data.get('nombre'),
+                genero=form.cleaned_data.get('genero'),
+                edad_minima=form.cleaned_data.get('edad_minima'),
+                actualizar_edad_minima=True,
+                edad_maxima=form.cleaned_data.get('edad_maxima'),
+                actualizar_edad_maxima=True,
+                cupo_maximo=form.cleaned_data.get('cupo_maximo'),
+                actualizar_cupo=True,
+                descripcion=form.cleaned_data.get('descripcion'),
+                actualizar_descripcion=True,
+            )
+            messages.success(self.request, 'Categoría actualizada exitosamente.')
+            return redirect('eventos:detalle_categoria', pk=categoria.pk)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return self.form_invalid(form)
+
+
+class CategoriaEventoDeleteView(DeleteView):
+    """Vista para confirmar y eliminar una categoría validando reglas en el servicio"""
+    model = CategoriaEvento
+    template_name = 'eventos/eliminar_categoria.html'
+    context_object_name = 'categoria'
+
+    def get_object(self):
+        return CategoriaEventoService.obtener_por_id(self.kwargs.get('pk'))
+
+    def form_valid(self, form):
+        categoria = self.object
+        if not categoria:
+            messages.error(self.request, 'Categoría no encontrada.')
+            return redirect('eventos:lista_categorias')
+        evento_id = categoria.evento_id
+        try:
+            CategoriaEventoService.eliminar(categoria.pk)
+            messages.success(self.request, 'Categoría eliminada exitosamente.')
+            return redirect('eventos:detalle_evento', pk=evento_id)
+        except ValidationError as e:
+            messages.error(self.request, _mensaje_error(e))
+            return redirect('eventos:detalle_categoria', pk=categoria.pk)
 
 
 # ==================== VISTA PRINCIPAL ====================

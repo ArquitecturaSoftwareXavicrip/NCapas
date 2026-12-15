@@ -1,13 +1,21 @@
 from typing import Optional
 from django.core.exceptions import ValidationError
 from django.utils import timezone
-from .models import Deporte, Evento, Participante, EventoParticipante, Sede
+from .models import (
+    Deporte,
+    Evento,
+    Participante,
+    EventoParticipante,
+    Sede,
+    CategoriaEvento,
+)
 from .repositories import (
     DeporteRepository,
     EventoRepository,
     ParticipanteRepository,
     InscripcionRepository,
     SedeRepository,
+    CategoriaEventoRepository,
 )
 
 
@@ -306,6 +314,12 @@ class EventoService:
                     raise ValidationError(
                         f"El cupo máximo ({cupo_maximo}) no puede ser menor que los inscritos activos actuales ({activos})"
                     )
+                suma_categorias = CategoriaEventoRepository.sum_cupos_por_evento(evento_id)
+                if cupo_maximo < suma_categorias:
+                    raise ValidationError(
+                        f"El cupo máximo del evento ({cupo_maximo}) no puede ser menor que "
+                        f"la suma de cupos de sus categorías ({suma_categorias})"
+                    )
             actualizar_cupo = True
 
         sede_id_eff = sede_id if actualizar_sede else evento.sede_id
@@ -395,6 +409,11 @@ class InscripcionService:
         return InscripcionRepository.get_by_participante(participante_id)
 
     @staticmethod
+    def obtener_por_categoria(categoria_id: int):
+        """Obtener inscripciones asociadas a una categoría"""
+        return InscripcionRepository.get_by_categoria(categoria_id)
+
+    @staticmethod
     def contar_activas_totales() -> int:
         """Contar el total de inscripciones activas"""
         return InscripcionRepository.count_activas_totales()
@@ -448,9 +467,32 @@ class InscripcionService:
         return numero_limpio
 
     @staticmethod
+    def _validar_categoria_inscripcion(evento: Evento, categoria_id: Optional[int],
+                                      exclude_id: int = None,
+                                      validar_cupo: bool = True) -> Optional[CategoriaEvento]:
+        if categoria_id is None:
+            return None
+        categoria = CategoriaEventoRepository.get_by_id(categoria_id)
+        if not categoria:
+            raise ValidationError(f"No se encontró la categoría con ID {categoria_id}")
+        if categoria.evento_id != evento.id:
+            raise ValidationError(
+                f"La categoría '{categoria.nombre}' no pertenece al evento '{evento.nombre}'"
+            )
+        if validar_cupo and categoria.cupo_maximo is not None:
+            activos = InscripcionRepository.count_activas_por_categoria(
+                categoria.id,
+                exclude_id=exclude_id,
+            )
+            if activos >= categoria.cupo_maximo:
+                raise ValidationError(f"La categoría '{categoria.nombre}' no tiene cupos disponibles")
+        return categoria
+
+    @staticmethod
     def crear(evento_id: int, participante_id: int, numero_inscripcion: str = None,
               estado: str = EventoParticipante.ESTADO_CONFIRMADA,
-              observaciones: str = None) -> EventoParticipante:
+              observaciones: str = None,
+              categoria_id: int = None) -> EventoParticipante:
         """Crear una nueva inscripción o reactivar una cancelada aplicando reglas de negocio"""
         evento = EventoRepository.get_by_id(evento_id)
         if not evento:
@@ -474,6 +516,12 @@ class InscripcionService:
             )
 
         InscripcionService._validar_cupo_disponible(evento)
+        InscripcionService._validar_categoria_inscripcion(
+            evento,
+            categoria_id,
+            exclude_id=existente.id if existente else None,
+            validar_cupo=True,
+        )
 
         if existente:
             numero_final = InscripcionService._normalizar_y_validar_numero(
@@ -488,6 +536,8 @@ class InscripcionService:
                 estado=estado,
                 observaciones=obs_limpia,
                 actualizar_observaciones=True,
+                categoria_id=categoria_id,
+                actualizar_categoria=True,
             )
 
         numero_final = InscripcionService._normalizar_y_validar_numero(evento_id, numero_inscripcion)
@@ -497,13 +547,16 @@ class InscripcionService:
             numero_inscripcion=numero_final,
             estado=estado,
             observaciones=obs_limpia,
+            categoria_id=categoria_id,
         )
 
     @staticmethod
     def actualizar(inscripcion_id: int, numero_inscripcion: str = None,
                    estado: str = None, observaciones: str = None,
-                   actualizar_observaciones: bool = False) -> EventoParticipante:
-        """Actualizar estado, número u observaciones de una inscripción"""
+                   actualizar_observaciones: bool = False,
+                   categoria_id: int = None,
+                   actualizar_categoria: bool = False) -> EventoParticipante:
+        """Actualizar estado, número, categoría u observaciones de una inscripción"""
         inscripcion = InscripcionRepository.get_by_id(inscripcion_id)
         if not inscripcion:
             raise ValidationError(f"No se encontró la inscripción con ID {inscripcion_id}")
@@ -516,6 +569,21 @@ class InscripcionService:
             if (inscripcion.estado == EventoParticipante.ESTADO_CANCELADA
                     and estado in EventoParticipante.ESTADOS_ACTIVOS):
                 InscripcionService._validar_cupo_disponible(inscripcion.evento)
+
+        estado_eff = estado if estado is not None else inscripcion.estado
+        quedo_activa = estado_eff in EventoParticipante.ESTADOS_ACTIVOS
+        cambia_categoria = actualizar_categoria or categoria_id is not None
+        categoria_id_eff = categoria_id if cambia_categoria else inscripcion.categoria_id
+        reactivada = (
+            inscripcion.estado == EventoParticipante.ESTADO_CANCELADA and quedo_activa
+        )
+        if cambia_categoria or reactivada:
+            InscripcionService._validar_categoria_inscripcion(
+                inscripcion.evento,
+                categoria_id_eff,
+                exclude_id=inscripcion.id,
+                validar_cupo=quedo_activa,
+            )
 
         numero_final = None
         if numero_inscripcion is not None:
@@ -536,6 +604,8 @@ class InscripcionService:
             estado=estado,
             observaciones=obs_final,
             actualizar_observaciones=actualizar_observaciones,
+            categoria_id=categoria_id,
+            actualizar_categoria=actualizar_categoria,
         )
 
     @staticmethod
@@ -731,4 +801,223 @@ class SedeService:
             )
 
         return SedeRepository.delete(sede_id)
+
+
+class CategoriaEventoService:
+    """Servicio con lógica de negocio para CategoriaEvento"""
+
+    GENEROS_VALIDOS = {codigo for codigo, _ in CategoriaEvento.GENEROS}
+
+    @staticmethod
+    def obtener_todas():
+        """Obtener todas las categorías de eventos"""
+        return CategoriaEventoRepository.get_all()
+
+    @staticmethod
+    def obtener_filtradas(evento_id: int = None, genero: str = None):
+        """Obtener categorías filtradas por evento y/o género"""
+        genero_limpio = genero.strip() if genero and genero.strip() else None
+        return CategoriaEventoRepository.get_filtradas(
+            evento_id=evento_id,
+            genero=genero_limpio,
+        )
+
+    @staticmethod
+    def obtener_por_id(categoria_id: int) -> Optional[CategoriaEvento]:
+        """Obtener una categoría por su ID"""
+        return CategoriaEventoRepository.get_by_id(categoria_id)
+
+    @staticmethod
+    def obtener_por_evento(evento_id: int):
+        """Obtener categorías asociadas a un evento"""
+        return CategoriaEventoRepository.get_by_evento(evento_id)
+
+    @staticmethod
+    def _validar_evento_vigente(evento: Evento, mensaje: str):
+        if evento.fecha < timezone.now():
+            raise ValidationError(mensaje)
+
+    @staticmethod
+    def _validar_nombre_unico(evento_id: int, nombre: str, exclude_id: int = None) -> str:
+        nombre_limpio = nombre.strip() if nombre else ''
+        if not nombre_limpio:
+            raise ValidationError("El nombre de la categoría no puede estar vacío")
+        existente = CategoriaEventoRepository.get_by_evento_y_nombre_ci(
+            evento_id,
+            nombre_limpio,
+            exclude_id=exclude_id,
+        )
+        if existente:
+            raise ValidationError(
+                f"Ya existe la categoría '{nombre_limpio}' en este evento"
+            )
+        return nombre_limpio
+
+    @staticmethod
+    def _validar_genero(genero: str):
+        if genero not in CategoriaEventoService.GENEROS_VALIDOS:
+            raise ValidationError(f"Género de categoría inválido: '{genero}'")
+
+    @staticmethod
+    def _validar_entero_positivo(valor: Optional[int], mensaje: str):
+        if valor is None:
+            return
+        if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
+            raise ValidationError(mensaje)
+
+    @staticmethod
+    def _validar_edades(edad_minima: Optional[int], edad_maxima: Optional[int]):
+        CategoriaEventoService._validar_entero_positivo(
+            edad_minima,
+            "La edad mínima debe ser un número entero mayor o igual a 1",
+        )
+        CategoriaEventoService._validar_entero_positivo(
+            edad_maxima,
+            "La edad máxima debe ser un número entero mayor o igual a 1",
+        )
+        if edad_minima is not None and edad_maxima is not None and edad_maxima < edad_minima:
+            raise ValidationError(
+                f"La edad máxima ({edad_maxima}) no puede ser menor que la edad mínima ({edad_minima})"
+            )
+
+    @staticmethod
+    def _validar_cupo(evento: Evento, cupo_maximo: Optional[int],
+                      categoria_actual: CategoriaEvento = None):
+        if cupo_maximo is None:
+            return
+        CategoriaEventoService._validar_entero_positivo(
+            cupo_maximo,
+            "El cupo máximo de la categoría debe ser un número entero mayor o igual a 1",
+        )
+        if categoria_actual is not None:
+            activos = InscripcionRepository.count_activas_por_categoria(categoria_actual.id)
+            if cupo_maximo < activos:
+                raise ValidationError(
+                    f"El cupo máximo ({cupo_maximo}) no puede ser menor que "
+                    f"los inscritos activos actuales ({activos})"
+                )
+        if evento.cupo_maximo is not None:
+            exclude_id = categoria_actual.id if categoria_actual else None
+            otros_cupos = CategoriaEventoRepository.sum_cupos_por_evento(
+                evento.id,
+                exclude_id=exclude_id,
+            )
+            if otros_cupos + cupo_maximo > evento.cupo_maximo:
+                raise ValidationError(
+                    f"La suma de cupos de las categorías ({otros_cupos + cupo_maximo}) supera "
+                    f"el cupo máximo del evento ({evento.cupo_maximo})"
+                )
+
+    @staticmethod
+    def crear(evento_id: int, nombre: str,
+              genero: str = CategoriaEvento.GENERO_MIXTO,
+              edad_minima: int = None, edad_maxima: int = None,
+              cupo_maximo: int = None, descripcion: str = None) -> CategoriaEvento:
+        """Crear una nueva categoría validando invariantes del evento y cupos"""
+        evento = EventoRepository.get_by_id(evento_id)
+        if not evento:
+            raise ValidationError(f"No se encontró el evento con ID {evento_id}")
+
+        CategoriaEventoService._validar_evento_vigente(
+            evento,
+            "No se pueden crear categorías para eventos pasados",
+        )
+        nombre_limpio = CategoriaEventoService._validar_nombre_unico(evento_id, nombre)
+        CategoriaEventoService._validar_genero(genero)
+        CategoriaEventoService._validar_edades(edad_minima, edad_maxima)
+        CategoriaEventoService._validar_cupo(evento, cupo_maximo)
+
+        desc_limpia = descripcion.strip() if descripcion and descripcion.strip() else None
+        return CategoriaEventoRepository.create(
+            evento_id=evento_id,
+            nombre=nombre_limpio,
+            genero=genero,
+            edad_minima=edad_minima,
+            edad_maxima=edad_maxima,
+            cupo_maximo=cupo_maximo,
+            descripcion=desc_limpia,
+        )
+
+    @staticmethod
+    def actualizar(categoria_id: int, nombre: str = None,
+                   genero: str = None, edad_minima: int = None,
+                   actualizar_edad_minima: bool = False,
+                   edad_maxima: int = None,
+                   actualizar_edad_maxima: bool = False,
+                   cupo_maximo: int = None, actualizar_cupo: bool = False,
+                   descripcion: str = None,
+                   actualizar_descripcion: bool = False) -> CategoriaEvento:
+        """Actualizar una categoría existente validando rango etario y cupos"""
+        categoria = CategoriaEventoRepository.get_by_id(categoria_id)
+        if not categoria:
+            raise ValidationError(f"No se encontró la categoría con ID {categoria_id}")
+
+        CategoriaEventoService._validar_evento_vigente(
+            categoria.evento,
+            "No se pueden editar categorías de eventos pasados",
+        )
+
+        if nombre is not None:
+            nombre = CategoriaEventoService._validar_nombre_unico(
+                categoria.evento_id,
+                nombre,
+                exclude_id=categoria.id,
+            )
+
+        if genero is not None:
+            CategoriaEventoService._validar_genero(genero)
+
+        if actualizar_edad_minima or edad_minima is not None:
+            actualizar_edad_minima = True
+        if actualizar_edad_maxima or edad_maxima is not None:
+            actualizar_edad_maxima = True
+
+        edad_min_eff = edad_minima if actualizar_edad_minima else categoria.edad_minima
+        edad_max_eff = edad_maxima if actualizar_edad_maxima else categoria.edad_maxima
+        CategoriaEventoService._validar_edades(edad_min_eff, edad_max_eff)
+
+        if actualizar_cupo or cupo_maximo is not None:
+            CategoriaEventoService._validar_cupo(
+                categoria.evento,
+                cupo_maximo,
+                categoria_actual=categoria,
+            )
+            actualizar_cupo = True
+
+        desc_final = None
+        if actualizar_descripcion:
+            desc_final = descripcion.strip() if descripcion and descripcion.strip() else None
+
+        return CategoriaEventoRepository.update(
+            categoria,
+            nombre=nombre,
+            genero=genero,
+            edad_minima=edad_minima,
+            actualizar_edad_minima=actualizar_edad_minima,
+            edad_maxima=edad_maxima,
+            actualizar_edad_maxima=actualizar_edad_maxima,
+            cupo_maximo=cupo_maximo,
+            actualizar_cupo=actualizar_cupo,
+            descripcion=desc_final,
+            actualizar_descripcion=actualizar_descripcion,
+        )
+
+    @staticmethod
+    def eliminar(categoria_id: int) -> bool:
+        """Eliminar una categoría validando que el evento esté vigente y no tenga inscripciones"""
+        categoria = CategoriaEventoRepository.get_by_id(categoria_id)
+        if not categoria:
+            raise ValidationError(f"No se encontró la categoría con ID {categoria_id}")
+
+        CategoriaEventoService._validar_evento_vigente(
+            categoria.evento,
+            "No se pueden eliminar categorías de eventos pasados",
+        )
+
+        if InscripcionRepository.get_by_categoria(categoria_id).exists():
+            raise ValidationError(
+                f"No se puede eliminar la categoría '{categoria.nombre}' porque tiene inscripciones asociadas"
+            )
+
+        return CategoriaEventoRepository.delete(categoria_id)
 

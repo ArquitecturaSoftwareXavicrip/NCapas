@@ -1,0 +1,34 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Eliminar Categoría - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 mx-auto">
+        <div class="card">
+            <div class="card-body">
+                <h2 class="card-title">¿Está seguro de eliminar esta categoría?</h2>
+                {% if categoria %}
+                <p class="card-text">
+                    <strong>Nombre:</strong> {{ categoria.nombre }}<br>
+                    <strong>Evento:</strong> {{ categoria.evento.nombre }}<br>
+                    <strong>Género:</strong> {{ categoria.get_genero_display }}<br>
+                    <strong>Rango de Edad:</strong> {{ categoria.rango_edad_display }}<br>
+                    <strong>Inscripciones asociadas:</strong> {{ categoria.inscripciones.count }}
+                </p>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                        <a href="{% url 'eventos:detalle_categoria' categoria.pk %}" class="btn btn-secondary">Cancelar</a>
+                        <button type="submit" class="btn btn-danger">Eliminar</button>
+                    </div>
+                </form>
+                {% else %}
+                <div class="alert alert-warning">Categoría no encontrada.</div>
+                <a href="{% url 'eventos:lista_categorias' %}" class="btn btn-secondary">Volver a Categorías</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

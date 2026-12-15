@@ -53,6 +53,66 @@
     <div class="col-12">
         <div class="card mb-4">
             <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="card-title mb-0">Categorías del Evento ({{ categorias.count }})</h5>
+                    {% if not evento.es_pasado %}
+                    <a href="{% url 'eventos:crear_categoria' %}?evento={{ evento.pk }}" class="btn btn-sm btn-outline-primary">
+                        + Agregar Categoría
+                    </a>
+                    {% endif %}
+                </div>
+                {% if categorias %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped mb-0">
+                        <thead>
+                            <tr>
+                                <th>Nombre</th>
+                                <th>Género</th>
+                                <th>Edad</th>
+                                <th>Cupo</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for categoria in categorias %}
+                            <tr>
+                                <td>
+                                    <a href="{% url 'eventos:detalle_categoria' categoria.pk %}">
+                                        <strong>{{ categoria.nombre }}</strong>
+                                    </a>
+                                </td>
+                                <td>{{ categoria.get_genero_display }}</td>
+                                <td>{{ categoria.rango_edad_display }}</td>
+                                <td>
+                                    {% if categoria.cupo_maximo %}
+                                        {{ categoria.inscritos_activos }} / {{ categoria.cupo_maximo }}
+                                        {% if categoria.esta_llena %}
+                                            <span class="badge bg-danger ms-1">Llena</span>
+                                        {% endif %}
+                                    {% else %}
+                                        {{ categoria.inscritos_activos }} (Sin límite)
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <a href="{% url 'eventos:detalle_categoria' categoria.pk %}" class="btn btn-sm btn-info">Ver</a>
+                                    {% if not evento.es_pasado %}
+                                        <a href="{% url 'eventos:editar_categoria' categoria.pk %}" class="btn btn-sm btn-warning">Editar</a>
+                                        <a href="{% url 'eventos:eliminar_categoria' categoria.pk %}" class="btn btn-sm btn-danger">Eliminar</a>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted mb-0">Este evento no tiene categorías registradas.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-body">
                 <h5 class="card-title">Inscribir Participante</h5>
                 {% if evento.es_pasado %}
                     <div class="alert alert-secondary mb-0">
@@ -65,19 +125,25 @@
                 {% else %}
                     <form method="post" action="{% url 'eventos:inscribir_en_evento' evento.pk %}" class="row g-3 align-items-end">
                         {% csrf_token %}
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <label for="{{ form_inscripcion_rapida.participante.id_for_label }}" class="form-label">
                                 {{ form_inscripcion_rapida.participante.label }}
                             </label>
                             {{ form_inscripcion_rapida.participante }}
                         </div>
                         <div class="col-md-3">
+                            <label for="{{ form_inscripcion_rapida.categoria.id_for_label }}" class="form-label">
+                                {{ form_inscripcion_rapida.categoria.label }}
+                            </label>
+                            {{ form_inscripcion_rapida.categoria }}
+                        </div>
+                        <div class="col-md-2">
                             <label for="{{ form_inscripcion_rapida.numero_inscripcion.id_for_label }}" class="form-label">
                                 {{ form_inscripcion_rapida.numero_inscripcion.label }}
                             </label>
                             {{ form_inscripcion_rapida.numero_inscripcion }}
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label for="{{ form_inscripcion_rapida.observaciones.id_for_label }}" class="form-label">
                                 {{ form_inscripcion_rapida.observaciones.label }}
                             </label>
@@ -99,6 +165,7 @@
                     <tr>
                         <th>Número</th>
                         <th>Participante</th>
+                        <th>Categoría</th>
                         <th>Email</th>
                         <th>Fecha Inscripción</th>
                         <th>Estado</th>
@@ -113,6 +180,15 @@
                             <a href="{% url 'eventos:detalle_participante' inscripcion.participante.pk %}">
                                 {{ inscripcion.participante.nombre_completo }}
                             </a>
+                        </td>
+                        <td>
+                            {% if inscripcion.categoria %}
+                                <a href="{% url 'eventos:detalle_categoria' inscripcion.categoria.pk %}">
+                                    {{ inscripcion.categoria.nombre }}
+                                </a>
+                            {% else %}
+                                Sin categoría
+                            {% endif %}
                         </td>
                         <td>{{ inscripcion.participante.email }}</td>
                         <td>{{ inscripcion.fecha_inscripcion|date:"d/m/Y H:i" }}</td>

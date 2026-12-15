@@ -2,7 +2,14 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
-from .models import Deporte, Evento, Participante, EventoParticipante, Sede
+from .models import (
+    Deporte,
+    Evento,
+    Participante,
+    EventoParticipante,
+    Sede,
+    CategoriaEvento,
+)
 
 
 class DeporteForm(forms.ModelForm):
@@ -270,10 +277,18 @@ class InscripcionForm(forms.ModelForm):
 
     class Meta:
         model = EventoParticipante
-        fields = ['evento', 'participante', 'numero_inscripcion', 'estado', 'observaciones']
+        fields = [
+            'evento',
+            'participante',
+            'categoria',
+            'numero_inscripcion',
+            'estado',
+            'observaciones',
+        ]
         widgets = {
             'evento': forms.Select(attrs={'class': 'form-select'}),
             'participante': forms.Select(attrs={'class': 'form-select'}),
+            'categoria': forms.Select(attrs={'class': 'form-select'}),
             'numero_inscripcion': forms.TextInput(attrs={
                 'class': 'form-control',
                 'placeholder': 'Opcional (se genera automáticamente si se omite)'
@@ -288,6 +303,7 @@ class InscripcionForm(forms.ModelForm):
         labels = {
             'evento': 'Evento',
             'participante': 'Participante',
+            'categoria': 'Categoría (Opcional)',
             'numero_inscripcion': 'Número de Inscripción',
             'estado': 'Estado',
             'observaciones': 'Observaciones',
@@ -295,9 +311,14 @@ class InscripcionForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['categoria'].required = False
+        self.fields['categoria'].empty_label = 'Sin categoría'
         if self.instance and self.instance.pk:
             self.fields['evento'].queryset = Evento.objects.filter(pk=self.instance.evento_id).select_related('deporte')
             self.fields['participante'].queryset = Participante.objects.filter(pk=self.instance.participante_id)
+            self.fields['categoria'].queryset = CategoriaEvento.objects.filter(
+                evento_id=self.instance.evento_id
+            ).order_by('nombre')
             self.fields['evento'].disabled = True
             self.fields['participante'].disabled = True
             self.fields['estado'].choices = EventoParticipante.ESTADOS
@@ -306,6 +327,9 @@ class InscripcionForm(forms.ModelForm):
                 fecha__gte=timezone.now()
             ).select_related('deporte').order_by('fecha')
             self.fields['participante'].queryset = Participante.objects.all().order_by('apellido', 'nombre')
+            self.fields['categoria'].queryset = CategoriaEvento.objects.filter(
+                evento__fecha__gte=timezone.now()
+            ).select_related('evento').order_by('evento__fecha', 'nombre')
             self.fields['estado'].choices = [
                 (EventoParticipante.ESTADO_CONFIRMADA, 'Confirmada'),
                 (EventoParticipante.ESTADO_PENDIENTE, 'Pendiente'),
@@ -338,6 +362,13 @@ class InscripcionRapidaForm(forms.Form):
         widget=forms.Select(attrs={'class': 'form-select'}),
         label='Participante',
     )
+    categoria = forms.ModelChoiceField(
+        queryset=CategoriaEvento.objects.none(),
+        required=False,
+        empty_label='Sin categoría',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+        label='Categoría',
+    )
     numero_inscripcion = forms.CharField(
         max_length=50,
         required=False,
@@ -356,6 +387,15 @@ class InscripcionRapidaForm(forms.Form):
         label='Observaciones',
     )
 
+    def __init__(self, *args, evento_id=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if evento_id is not None:
+            self.fields['categoria'].queryset = CategoriaEvento.objects.filter(
+                evento_id=evento_id
+            ).order_by('nombre')
+        else:
+            self.fields['categoria'].queryset = CategoriaEvento.objects.none()
+
     def clean_numero_inscripcion(self):
         numero = self.cleaned_data.get('numero_inscripcion')
         if numero is not None:
@@ -367,4 +407,111 @@ class InscripcionRapidaForm(forms.Form):
         if observaciones is not None:
             observaciones = observaciones.strip()
         return observaciones
+
+
+class CategoriaEventoForm(forms.ModelForm):
+    """Formulario para crear y editar Categorías de Evento"""
+
+    class Meta:
+        model = CategoriaEvento
+        fields = [
+            'evento',
+            'nombre',
+            'genero',
+            'edad_minima',
+            'edad_maxima',
+            'cupo_maximo',
+            'descripcion',
+        ]
+        widgets = {
+            'evento': forms.Select(attrs={'class': 'form-select'}),
+            'nombre': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Ej: Sub-18 Masculino, Libre, Élite'
+            }),
+            'genero': forms.Select(attrs={'class': 'form-select'}),
+            'edad_minima': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'min': '1',
+                'placeholder': 'Opcional'
+            }),
+            'edad_maxima': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'min': '1',
+                'placeholder': 'Opcional'
+            }),
+            'cupo_maximo': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'min': '1',
+                'placeholder': 'Opcional (dejar vacío para sin límite)'
+            }),
+            'descripcion': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Descripción o criterios de la categoría (opcional)'
+            }),
+        }
+        labels = {
+            'evento': 'Evento',
+            'nombre': 'Nombre de la Categoría',
+            'genero': 'Género',
+            'edad_minima': 'Edad Mínima',
+            'edad_maxima': 'Edad Máxima',
+            'cupo_maximo': 'Cupo Máximo',
+            'descripcion': 'Descripción',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            self.fields['evento'].queryset = Evento.objects.filter(
+                pk=self.instance.evento_id
+            ).select_related('deporte')
+            self.fields['evento'].disabled = True
+        else:
+            self.fields['evento'].queryset = Evento.objects.filter(
+                fecha__gte=timezone.now()
+            ).select_related('deporte').order_by('fecha')
+
+    def validate_unique(self):
+        # La unicidad insensible a mayúsculas se valida en CategoriaEventoService.
+        pass
+
+    def clean_nombre(self):
+        nombre = (self.cleaned_data.get('nombre') or '').strip()
+        if not nombre:
+            raise ValidationError("El nombre de la categoría no puede estar vacío")
+        return nombre
+
+    def clean_edad_minima(self):
+        edad_min = self.cleaned_data.get('edad_minima')
+        if edad_min is not None and edad_min < 1:
+            raise ValidationError("La edad mínima debe ser mayor o igual a 1")
+        return edad_min
+
+    def clean_edad_maxima(self):
+        edad_max = self.cleaned_data.get('edad_maxima')
+        if edad_max is not None and edad_max < 1:
+            raise ValidationError("La edad máxima debe ser mayor o igual a 1")
+        return edad_max
+
+    def clean_cupo_maximo(self):
+        cupo = self.cleaned_data.get('cupo_maximo')
+        if cupo is not None and cupo < 1:
+            raise ValidationError("El cupo máximo de la categoría debe ser mayor o igual a 1")
+        return cupo
+
+    def clean_descripcion(self):
+        desc = self.cleaned_data.get('descripcion')
+        return desc.strip() if desc is not None else desc
+
+    def clean(self):
+        cleaned_data = super().clean()
+        edad_min = cleaned_data.get('edad_minima')
+        edad_max = cleaned_data.get('edad_maxima')
+        if edad_min is not None and edad_max is not None and edad_max < edad_min:
+            raise ValidationError(
+                "La edad máxima no puede ser menor que la edad mínima"
+            )
+        return cleaned_data
 

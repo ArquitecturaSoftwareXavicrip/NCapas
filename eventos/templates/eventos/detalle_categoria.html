@@ -1,0 +1,112 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Detalle de Categoría - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+{% if categoria %}
+<div class="row">
+    <div class="col-md-8">
+        <h1>{{ categoria.nombre }}</h1>
+        <div class="card mt-4">
+            <div class="card-body">
+                <h5 class="card-title">Información de la Categoría</h5>
+                <p>
+                    <strong>Evento:</strong>
+                    <a href="{% url 'eventos:detalle_evento' categoria.evento.pk %}">{{ categoria.evento.nombre }}</a>
+                    ({{ categoria.evento.deporte.nombre }})
+                </p>
+                <p><strong>Género:</strong> {{ categoria.get_genero_display }}</p>
+                <p><strong>Rango de Edad:</strong> {{ categoria.rango_edad_display }}</p>
+                <p>
+                    <strong>Cupo:</strong>
+                    {% if categoria.cupo_maximo %}
+                        {{ categoria.inscritos_activos }} / {{ categoria.cupo_maximo }}
+                        (Disponibles: {{ categoria.cupos_disponibles }})
+                        {% if categoria.esta_llena %}
+                            <span class="badge bg-danger ms-1">Cupo lleno</span>
+                        {% endif %}
+                    {% else %}
+                        {{ categoria.inscritos_activos }} inscritos activos (Sin límite)
+                    {% endif %}
+                </p>
+                <p><strong>Descripción:</strong> {{ categoria.descripcion|default:"Sin descripción" }}</p>
+                <p><strong>Fecha de Creación:</strong> {{ categoria.fecha_creacion|date:"d/m/Y H:i" }}</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Acciones</h5>
+                {% if not categoria.evento.es_pasado %}
+                    <a href="{% url 'eventos:editar_categoria' categoria.pk %}" class="btn btn-warning w-100 mb-2">Editar</a>
+                    <a href="{% url 'eventos:eliminar_categoria' categoria.pk %}" class="btn btn-danger w-100 mb-2">Eliminar</a>
+                {% else %}
+                    <div class="alert alert-secondary mb-3">
+                        Evento pasado: solo lectura.
+                    </div>
+                {% endif %}
+                <a href="{% url 'eventos:detalle_evento' categoria.evento.pk %}" class="btn btn-outline-primary w-100 mb-2">Ir al Evento</a>
+                <a href="{% url 'eventos:lista_categorias' %}" class="btn btn-secondary w-100">Volver a Categorías</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <h3>Inscripciones en esta Categoría ({{ inscripciones.count }})</h3>
+        {% if inscripciones %}
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>Número</th>
+                        <th>Participante</th>
+                        <th>Email</th>
+                        <th>Fecha Inscripción</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for inscripcion in inscripciones %}
+                    <tr>
+                        <td><strong>{{ inscripcion.numero_inscripcion|default:"-" }}</strong></td>
+                        <td>
+                            <a href="{% url 'eventos:detalle_participante' inscripcion.participante.pk %}">
+                                {{ inscripcion.participante.nombre_completo }}
+                            </a>
+                        </td>
+                        <td>{{ inscripcion.participante.email }}</td>
+                        <td>{{ inscripcion.fecha_inscripcion|date:"d/m/Y H:i" }}</td>
+                        <td>
+                            {% if inscripcion.estado == 'CONFIRMADA' %}
+                                <span class="badge bg-success">{{ inscripcion.get_estado_display }}</span>
+                            {% elif inscripcion.estado == 'PENDIENTE' %}
+                                <span class="badge bg-warning text-dark">{{ inscripcion.get_estado_display }}</span>
+                            {% else %}
+                                <span class="badge bg-secondary">{{ inscripcion.get_estado_display }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'eventos:detalle_inscripcion' inscripcion.pk %}" class="btn btn-sm btn-info">Ver</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-info">
+            No hay inscripciones asociadas a esta categoría.
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="alert alert-warning">
+    Categoría no encontrada.
+</div>
+{% endif %}
+{% endblock %}
