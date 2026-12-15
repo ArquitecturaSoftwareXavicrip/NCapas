@@ -1,0 +1,33 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Eliminar Sede - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 mx-auto">
+        <div class="card">
+            <div class="card-body">
+                <h2 class="card-title">¿Está seguro de eliminar esta sede?</h2>
+                {% if sede %}
+                <p class="card-text">
+                    <strong>Nombre:</strong> {{ sede.nombre }}<br>
+                    <strong>Tipo:</strong> {{ sede.get_tipo_display }}<br>
+                    <strong>Ciudad:</strong> {{ sede.ciudad }}<br>
+                    <strong>Eventos asociados:</strong> {{ sede.total_eventos }}
+                </p>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                        <a href="{% url 'eventos:detalle_sede' sede.pk %}" class="btn btn-secondary">Cancelar</a>
+                        <button type="submit" class="btn btn-danger">Eliminar</button>
+                    </div>
+                </form>
+                {% else %}
+                <div class="alert alert-warning">Sede no encontrada.</div>
+                <a href="{% url 'eventos:lista_sedes' %}" class="btn btn-secondary">Volver a Sedes</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

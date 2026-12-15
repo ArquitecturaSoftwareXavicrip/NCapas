@@ -23,6 +23,13 @@
                 {% endif %}
             </div>
             <div class="mb-3">
+                <label for="{{ form.sede.id_for_label }}" class="form-label">{{ form.sede.label }}</label>
+                {{ form.sede }}
+                {% if form.sede.errors %}
+                    <div class="text-danger">{{ form.sede.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="mb-3">
                 <label for="{{ form.fecha.id_for_label }}" class="form-label">{{ form.fecha.label }}</label>
                 {{ form.fecha }}
                 {% if form.fecha.errors %}
@@ -32,6 +39,7 @@
             <div class="mb-3">
                 <label for="{{ form.lugar.id_for_label }}" class="form-label">{{ form.lugar.label }}</label>
                 {{ form.lugar }}
+                <div class="form-text">Opcional si selecciona una sede (se completará con el nombre de la sede).</div>
                 {% if form.lugar.errors %}
                     <div class="text-danger">{{ form.lugar.errors }}</div>
                 {% endif %}

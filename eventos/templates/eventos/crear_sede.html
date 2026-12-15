@@ -1,0 +1,76 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}{% if object %}Editar{% else %}Crear{% endif %} Sede - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 mx-auto">
+        <h1>{% if object %}Editar Sede{% else %}Crear Nueva Sede{% endif %}</h1>
+        <form method="post" class="mt-4">
+            {% csrf_token %}
+            <div class="mb-3">
+                <label for="{{ form.nombre.id_for_label }}" class="form-label">{{ form.nombre.label }}</label>
+                {{ form.nombre }}
+                {% if form.nombre.errors %}
+                    <div class="text-danger">{{ form.nombre.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label for="{{ form.tipo.id_for_label }}" class="form-label">{{ form.tipo.label }}</label>
+                    {{ form.tipo }}
+                    {% if form.tipo.errors %}
+                        <div class="text-danger">{{ form.tipo.errors }}</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label for="{{ form.ciudad.id_for_label }}" class="form-label">{{ form.ciudad.label }}</label>
+                    {{ form.ciudad }}
+                    {% if form.ciudad.errors %}
+                        <div class="text-danger">{{ form.ciudad.errors }}</div>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.direccion.id_for_label }}" class="form-label">{{ form.direccion.label }}</label>
+                {{ form.direccion }}
+                {% if form.direccion.errors %}
+                    <div class="text-danger">{{ form.direccion.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="row align-items-center">
+                <div class="col-md-6 mb-3">
+                    <label for="{{ form.capacidad.id_for_label }}" class="form-label">{{ form.capacidad.label }}</label>
+                    {{ form.capacidad }}
+                    {% if form.capacidad.errors %}
+                        <div class="text-danger">{{ form.capacidad.errors }}</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-6 mb-3 mt-md-4">
+                    <div class="form-check">
+                        {{ form.disponible }}
+                        <label for="{{ form.disponible.id_for_label }}" class="form-check-label">
+                            {{ form.disponible.label }}
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.observaciones.id_for_label }}" class="form-label">{{ form.observaciones.label }}</label>
+                {{ form.observaciones }}
+                {% if form.observaciones.errors %}
+                    <div class="text-danger">{{ form.observaciones.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                {% if object %}
+                    <a href="{% url 'eventos:detalle_sede' object.pk %}" class="btn btn-secondary">Cancelar</a>
+                {% else %}
+                    <a href="{% url 'eventos:lista_sedes' %}" class="btn btn-secondary">Cancelar</a>
+                {% endif %}
+                <button type="submit" class="btn btn-primary">{% if object %}Actualizar{% else %}Crear{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -3,9 +3,9 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-from .models import Deporte, Evento, Participante, EventoParticipante
-from .repositories import InscripcionRepository, EventoRepository
-from .services import DeporteService, EventoService, ParticipanteService, InscripcionService
+from .models import Evento, EventoParticipante, Sede
+from .repositories import InscripcionRepository, EventoRepository, SedeRepository
+from .services import DeporteService, EventoService, ParticipanteService, InscripcionService, SedeService
 
 
 class BaseDatosTestMixin:
@@ -456,3 +456,309 @@ class RegresionEntidadesExistentesTest(BaseDatosTestMixin, TestCase):
         )
         self.assertEqual(resp_ev.status_code, 200)
         self.assertContains(resp_ev, 'Copa Natación')
+
+
+class SedeRepositoryTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias para SedeRepository y consultas de sede en EventoRepository."""
+
+    def test_crud_filtros_y_conflicto_horario(self):
+        s1 = SedeRepository.create(
+            nombre='Estadio Olímpico',
+            tipo=Sede.TIPO_ESTADIO,
+            ciudad='Quito',
+            direccion='Av. 6 de Diciembre',
+            capacidad=100,
+            disponible=True,
+        )
+        s2 = SedeRepository.create(
+            nombre='Coliseo Rumiñahui',
+            tipo=Sede.TIPO_COLISEO,
+            ciudad='Quito',
+            direccion='Ladrón de Guevara',
+            capacidad=50,
+            disponible=False,
+        )
+
+        self.assertEqual(SedeRepository.get_all().count(), 2)
+        self.assertEqual(SedeRepository.count_disponibles(), 1)
+        self.assertIsNotNone(SedeRepository.get_by_nombre_ci('estadio olímpico'))
+        self.assertIsNone(SedeRepository.get_by_nombre_ci('estadio olímpico', exclude_id=s1.id))
+        self.assertEqual(SedeRepository.get_filtradas(ciudad='qui', disponible=True).count(), 1)
+        self.assertEqual(SedeRepository.get_filtradas(tipo=Sede.TIPO_COLISEO).count(), 1)
+
+        ev = EventoRepository.create(
+            nombre='Torneo en Sede',
+            deporte_id=self.deporte.id,
+            sede_id=s1.id,
+            fecha=self.fecha_futura,
+            lugar=s1.nombre,
+            cupo_maximo=20,
+        )
+        self.assertEqual(EventoRepository.get_by_sede(s1.id).count(), 1)
+        self.assertEqual(EventoRepository.get_futuros_by_sede(s1.id).count(), 1)
+        self.assertTrue(EventoRepository.existe_conflicto_sede_fecha(s1.id, self.fecha_futura))
+        self.assertFalse(
+            EventoRepository.existe_conflicto_sede_fecha(s1.id, self.fecha_futura, exclude_id=ev.id)
+        )
+        self.assertEqual(SedeRepository.get_by_id(s1.id).total_eventos, 1)
+
+        SedeRepository.update(s2, capacidad=80, disponible=True)
+        self.assertEqual(SedeRepository.get_by_id(s2.id).capacidad, 80)
+        self.assertTrue(SedeRepository.delete(s2.id))
+        self.assertFalse(SedeRepository.delete(s2.id))
+
+
+class SedeServiceTest(BaseDatosTestMixin, TestCase):
+    """Pruebas unitarias de reglas de negocio para SedeService y EventoService."""
+
+    def setUp(self):
+        super().setUp()
+        self.sede_activa = SedeService.crear(
+            nombre='Estadio Central',
+            tipo=Sede.TIPO_ESTADIO,
+            ciudad='Quito',
+            direccion='Av. Amazonas 100',
+            capacidad=100,
+            disponible=True,
+        )
+        self.sede_inactiva = SedeService.crear(
+            nombre='Piscina Mantenimiento',
+            tipo=Sede.TIPO_PISCINA,
+            ciudad='Guayaquil',
+            direccion='Av. Kennedy 200',
+            capacidad=40,
+            disponible=False,
+        )
+
+    def test_crear_editar_eliminar_sede_y_validaciones(self):
+        # Nombre duplicado case-insensitive
+        with self.assertRaises(ValidationError):
+            SedeService.crear(
+                nombre='  estadio central  ',
+                tipo=Sede.TIPO_ESTADIO,
+                ciudad='Quito',
+                direccion='Otra dirección',
+            )
+        # Campos obligatorios vacíos y capacidad <= 0
+        with self.assertRaises(ValidationError):
+            SedeService.crear('Sede Nueva', Sede.TIPO_CANCHA, '   ', 'Dir')
+        with self.assertRaises(ValidationError):
+            SedeService.crear('Sede Nueva', Sede.TIPO_CANCHA, 'Cuenca', 'Dir', capacidad=0)
+
+        # Sede sin eventos se puede eliminar; con eventos se bloquea
+        temporal = SedeService.crear('Cancha Norte', Sede.TIPO_CANCHA, 'Cuenca', 'Calle 1')
+        self.assertTrue(SedeService.eliminar(temporal.id))
+
+        EventoService.crear(
+            nombre='Evento Asociado',
+            deporte_id=self.deporte.id,
+            sede_id=self.sede_activa.id,
+            fecha=self.fecha_futura,
+            lugar='',
+        )
+        with self.assertRaises(ValidationError):
+            SedeService.eliminar(self.sede_activa.id)
+
+    def test_asociacion_evento_disponibilidad_aforo_y_autocompletar_lugar(self):
+        # Asignar sede inactiva debe fallar
+        with self.assertRaises(ValidationError):
+            EventoService.crear(
+                nombre='Evento Inválido',
+                deporte_id=self.deporte.id,
+                sede_id=self.sede_inactiva.id,
+                fecha=self.fecha_futura,
+                lugar='Guayaquil',
+            )
+
+        # Cupo mayor que capacidad de sede debe fallar
+        with self.assertRaises(ValidationError):
+            EventoService.crear(
+                nombre='Evento Sobrecupo',
+                deporte_id=self.deporte.id,
+                sede_id=self.sede_activa.id,
+                fecha=self.fecha_futura,
+                lugar='',
+                cupo_maximo=120,
+            )
+
+        # Creación válida con lugar vacío autocompleta con nombre de sede
+        ev = EventoService.crear(
+            nombre='Copa Quito',
+            deporte_id=self.deporte.id,
+            sede_id=self.sede_activa.id,
+            fecha=self.fecha_futura,
+            lugar='   ',
+            cupo_maximo=80,
+        )
+        self.assertEqual(ev.lugar, 'Estadio Central')
+
+        # Reducir capacidad de sede por debajo de cupo_maximo de evento futuro debe fallar
+        with self.assertRaises(ValidationError):
+            SedeService.actualizar(self.sede_activa.id, capacidad=50, actualizar_capacidad=True)
+
+        # Inactivar sede existente permite editar otros campos del evento ya vinculado
+        SedeService.actualizar(self.sede_activa.id, disponible=False)
+        ev_actualizado = EventoService.actualizar(
+            ev.id,
+            descripcion='Descripción actualizada',
+        )
+        self.assertEqual(ev_actualizado.descripcion, 'Descripción actualizada')
+
+        # Pero cambiar otro evento hacia la sede inactiva debe fallar
+        with self.assertRaises(ValidationError):
+            EventoService.actualizar(
+                self.evento_sin_limite.id,
+                sede_id=self.sede_activa.id,
+                actualizar_sede=True,
+            )
+
+    def test_capacidad_sede_contra_inscritos_activos_sin_cupo(self):
+        ev = EventoService.crear(
+            nombre='Carrera Libre',
+            deporte_id=self.deporte.id,
+            sede_id=self.sede_activa.id,
+            fecha=self.fecha_futura + timedelta(days=3),
+            lugar='',
+        )
+        InscripcionService.crear(ev.id, self.p1.id)
+        InscripcionService.crear(ev.id, self.p2.id)
+
+        with self.assertRaises(ValidationError):
+            SedeService.actualizar(self.sede_activa.id, capacidad=1, actualizar_capacidad=True)
+
+    def test_conflicto_horario_misma_sede(self):
+        otra_sede = SedeService.crear(
+            nombre='Coliseo Sur',
+            tipo=Sede.TIPO_COLISEO,
+            ciudad='Quito',
+            direccion='Av. Maldonado',
+        )
+        ev1 = EventoService.crear(
+            nombre='Partido 1',
+            deporte_id=self.deporte.id,
+            sede_id=self.sede_activa.id,
+            fecha=self.fecha_futura,
+            lugar='',
+        )
+        # Misma sede y misma fecha/hora debe fallar
+        with self.assertRaises(ValidationError):
+            EventoService.crear(
+                nombre='Partido 2',
+                deporte_id=self.deporte.id,
+                sede_id=self.sede_activa.id,
+                fecha=self.fecha_futura,
+                lugar='',
+            )
+        # Misma fecha/hora en otra sede sí es válida
+        ev2 = EventoService.crear(
+            nombre='Partido en Otra Sede',
+            deporte_id=self.deporte.id,
+            sede_id=otra_sede.id,
+            fecha=self.fecha_futura,
+            lugar='',
+        )
+        # Reprogramar ev2 hacia la misma sede y fecha de ev1 debe fallar
+        with self.assertRaises(ValidationError):
+            EventoService.actualizar(ev2.id, sede_id=self.sede_activa.id, actualizar_sede=True)
+
+        # Editar el mismo ev1 manteniendo sede y fecha debe permitirse
+        ev1_edit = EventoService.actualizar(ev1.id, nombre='Partido 1 Editado')
+        self.assertEqual(ev1_edit.nombre, 'Partido 1 Editado')
+
+
+class SedeViewsTest(BaseDatosTestMixin, TestCase):
+    """Pruebas de integración HTTP para vistas y templates de Sedes."""
+
+    def test_crud_filtros_sede_y_home(self):
+        # Crear sede vía POST
+        resp_create = self.client.post(
+            reverse('eventos:crear_sede'),
+            {
+                'nombre': 'Estadio Modelo',
+                'tipo': Sede.TIPO_ESTADIO,
+                'ciudad': 'Guayaquil',
+                'direccion': 'Av. Las Américas',
+                'capacidad': '120',
+                'disponible': 'on',
+                'observaciones': 'Césped natural',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_create.status_code, 200)
+        self.assertContains(resp_create, 'Estadio Modelo')
+        sede = SedeRepository.get_by_nombre_ci('Estadio Modelo')
+        self.assertIsNotNone(sede)
+
+        # Crear segunda sede no disponible en Quito
+        SedeService.crear('Pista Quito', Sede.TIPO_PISTA, 'Quito', 'Av. Shyris', disponible=False)
+
+        # Filtros en lista_sedes
+        resp_filt = self.client.get(
+            reverse('eventos:lista_sedes'),
+            {'ciudad': 'guaya', 'tipo': Sede.TIPO_ESTADIO, 'disponible': '1'},
+        )
+        self.assertEqual(resp_filt.status_code, 200)
+        self.assertContains(resp_filt, 'Estadio Modelo')
+        self.assertNotContains(resp_filt, 'Pista Quito')
+
+        # Home muestra total_sedes_disponibles = 1 (excluye Pista Quito)
+        resp_home = self.client.get(reverse('eventos:home'))
+        self.assertEqual(resp_home.status_code, 200)
+        self.assertEqual(resp_home.context['total_sedes_disponibles'], 1)
+        self.assertContains(resp_home, reverse('eventos:lista_sedes'))
+
+        # Editar sede
+        resp_edit = self.client.post(
+            reverse('eventos:editar_sede', args=[sede.id]),
+            {
+                'nombre': 'Estadio Modelo Renovado',
+                'tipo': Sede.TIPO_ESTADIO,
+                'ciudad': 'Guayaquil',
+                'direccion': 'Av. Las Américas 200',
+                'capacidad': '150',
+                'disponible': 'on',
+                'observaciones': '',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertContains(resp_edit, 'Estadio Modelo Renovado')
+
+        # Asociar evento desde vista creando con lugar vacío
+        resp_ev = self.client.post(
+            reverse('eventos:crear_evento'),
+            {
+                'nombre': 'Clásico Guayaquil',
+                'deporte': self.deporte.id,
+                'sede': sede.id,
+                'fecha': (self.fecha_futura + timedelta(days=4)).strftime('%Y-%m-%dT%H:%M'),
+                'lugar': '',
+                'cupo_maximo': '100',
+                'descripcion': '',
+            },
+            follow=True,
+        )
+        self.assertEqual(resp_ev.status_code, 200)
+        self.assertContains(resp_ev, 'Estadio Modelo Renovado')
+
+        # Detalle de sede muestra el evento programado
+        resp_det = self.client.get(reverse('eventos:detalle_sede', args=[sede.id]))
+        self.assertEqual(resp_det.status_code, 200)
+        self.assertContains(resp_det, 'Clásico Guayaquil')
+
+        # SedeDeleteView.form_valid() bloquea eliminar sede con eventos asociados
+        resp_del_block = self.client.post(
+            reverse('eventos:eliminar_sede', args=[sede.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_block.status_code, 200)
+        self.assertIsNotNone(SedeService.obtener_por_id(sede.id))
+
+        # Eliminar sede sin eventos funciona correctamente
+        sede_libre = SedeRepository.get_by_nombre_ci('Pista Quito')
+        resp_del_ok = self.client.post(
+            reverse('eventos:eliminar_sede', args=[sede_libre.id]),
+            follow=True,
+        )
+        self.assertEqual(resp_del_ok.status_code, 200)
+        self.assertIsNone(SedeService.obtener_por_id(sede_libre.id))

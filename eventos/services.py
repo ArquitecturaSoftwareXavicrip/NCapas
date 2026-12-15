@@ -1,12 +1,13 @@
 from typing import Optional
 from django.core.exceptions import ValidationError
 from django.utils import timezone
-from .models import Deporte, Evento, Participante, EventoParticipante
+from .models import Deporte, Evento, Participante, EventoParticipante, Sede
 from .repositories import (
     DeporteRepository,
     EventoRepository,
     ParticipanteRepository,
     InscripcionRepository,
+    SedeRepository,
 )
 
 
@@ -200,6 +201,11 @@ class EventoService:
         return EventoRepository.get_by_deporte(deporte_id)
 
     @staticmethod
+    def obtener_por_sede(sede_id: int):
+        """Obtener eventos asociados a una sede"""
+        return EventoRepository.get_by_sede(sede_id)
+
+    @staticmethod
     def _validar_cupo_maximo(cupo_maximo: Optional[int]):
         if cupo_maximo is None:
             return
@@ -207,31 +213,63 @@ class EventoService:
             raise ValidationError("El cupo máximo debe ser un número entero mayor o igual a 1")
 
     @staticmethod
-    def crear(nombre: str, deporte_id: int, fecha, lugar: str,
-              descripcion: str = None, cupo_maximo: int = None) -> Evento:
+    def _validar_sede_evento(sede_id: Optional[int], fecha, cupo_maximo: Optional[int],
+                             evento_actual: Optional[Evento] = None) -> Optional[Sede]:
+        if sede_id is None:
+            return None
+        sede = SedeRepository.get_by_id(sede_id)
+        if not sede:
+            raise ValidationError(f"No se encontró la sede con ID {sede_id}")
+        if (evento_actual is None or evento_actual.sede_id != sede_id) and not sede.disponible:
+            raise ValidationError(f"La sede '{sede.nombre}' no está disponible")
+        if sede.capacidad is not None and cupo_maximo is not None and cupo_maximo > sede.capacidad:
+            raise ValidationError(
+                f"El cupo máximo del evento ({cupo_maximo}) supera la capacidad de la sede '{sede.nombre}' ({sede.capacidad})"
+            )
+        if fecha:
+            exclude_id = evento_actual.id if evento_actual else None
+            if EventoRepository.existe_conflicto_sede_fecha(sede_id, fecha, exclude_id=exclude_id):
+                raise ValidationError(
+                    f"Ya existe otro evento programado en la sede '{sede.nombre}' para la misma fecha y hora"
+                )
+        return sede
+
+    @staticmethod
+    def _resolver_lugar(lugar: Optional[str], sede: Optional[Sede], obligatorio_si_sin_sede: bool = True) -> Optional[str]:
+        lugar_limpio = lugar.strip() if lugar else ''
+        if lugar_limpio:
+            return lugar_limpio
+        if sede:
+            return sede.nombre
+        if obligatorio_si_sin_sede:
+            raise ValidationError("El lugar del evento es obligatorio")
+        return None
+
+    @staticmethod
+    def crear(nombre: str, deporte_id: int, fecha, lugar: str = None,
+              descripcion: str = None, cupo_maximo: int = None,
+              sede_id: int = None) -> Evento:
         """Crear un nuevo evento con validaciones de negocio"""
-        # Validar campos obligatorios
         if not nombre or not nombre.strip():
             raise ValidationError("El nombre del evento es obligatorio")
-        if not lugar or not lugar.strip():
-            raise ValidationError("El lugar del evento es obligatorio")
 
-        # Validar que el deporte exista
         deporte = DeporteRepository.get_by_id(deporte_id)
         if not deporte:
             raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
 
-        # Validar que la fecha no sea en el pasado (regla de negocio)
         if fecha and fecha < timezone.now():
             raise ValidationError("No se pueden crear eventos en el pasado")
 
         EventoService._validar_cupo_maximo(cupo_maximo)
+        sede = EventoService._validar_sede_evento(sede_id, fecha, cupo_maximo)
+        lugar_final = EventoService._resolver_lugar(lugar, sede, obligatorio_si_sin_sede=True)
 
         return EventoRepository.create(
             nombre=nombre.strip(),
             deporte_id=deporte_id,
+            sede_id=sede_id,
             fecha=fecha,
-            lugar=lugar.strip(),
+            lugar=lugar_final,
             descripcion=descripcion,
             cupo_maximo=cupo_maximo,
         )
@@ -239,7 +277,8 @@ class EventoService:
     @staticmethod
     def actualizar(evento_id: int, nombre: str = None, deporte_id: int = None,
                    fecha=None, lugar: str = None, descripcion: str = None,
-                   cupo_maximo: int = None, actualizar_cupo: bool = False) -> Evento:
+                   cupo_maximo: int = None, actualizar_cupo: bool = False,
+                   sede_id: int = None, actualizar_sede: bool = False) -> Evento:
         """Actualizar un evento existente con validaciones"""
         evento = EventoRepository.get_by_id(evento_id)
         if not evento:
@@ -250,12 +289,6 @@ class EventoService:
             if not nombre_limpio:
                 raise ValidationError("El nombre del evento no puede estar vacío")
             nombre = nombre_limpio
-
-        if lugar is not None:
-            lugar_limpio = lugar.strip()
-            if not lugar_limpio:
-                raise ValidationError("El lugar del evento no puede estar vacío")
-            lugar = lugar_limpio
 
         if deporte_id:
             deporte = DeporteRepository.get_by_id(deporte_id)
@@ -275,10 +308,26 @@ class EventoService:
                     )
             actualizar_cupo = True
 
+        sede_id_eff = sede_id if actualizar_sede else evento.sede_id
+        fecha_eff = fecha if fecha is not None else evento.fecha
+        cupo_eff = cupo_maximo if actualizar_cupo else evento.cupo_maximo
+        sede = EventoService._validar_sede_evento(sede_id_eff, fecha_eff, cupo_eff, evento_actual=evento)
+
+        if lugar is not None:
+            lugar_limpio = lugar.strip()
+            if lugar_limpio:
+                lugar = lugar_limpio
+            elif sede:
+                lugar = sede.nombre
+            else:
+                raise ValidationError("El lugar del evento no puede estar vacío")
+
         return EventoRepository.update(
             evento,
             nombre=nombre,
             deporte_id=deporte_id,
+            sede_id=sede_id,
+            actualizar_sede=actualizar_sede,
             fecha=fecha,
             lugar=lugar,
             descripcion=descripcion,
@@ -524,4 +573,162 @@ class InscripcionService:
             )
 
         return InscripcionService.eliminar(inscripcion.id)
+
+
+class SedeService:
+    """Servicio con lógica de negocio para Sede / Escenario Deportivo"""
+
+    TIPOS_VALIDOS = {codigo for codigo, _ in Sede.TIPOS_ESCENARIO}
+
+    @staticmethod
+    def obtener_todas():
+        """Obtener todas las sedes"""
+        return SedeRepository.get_all()
+
+    @staticmethod
+    def obtener_disponibles():
+        """Obtener las sedes disponibles"""
+        return SedeRepository.get_disponibles()
+
+    @staticmethod
+    def obtener_filtradas(ciudad: str = None, tipo: str = None, disponible: Optional[bool] = None):
+        """Obtener sedes filtradas por ciudad, tipo y disponibilidad"""
+        ciudad_limpia = ciudad.strip() if ciudad and ciudad.strip() else None
+        tipo_limpio = tipo.strip() if tipo and tipo.strip() else None
+        return SedeRepository.get_filtradas(
+            ciudad=ciudad_limpia,
+            tipo=tipo_limpio,
+            disponible=disponible,
+        )
+
+    @staticmethod
+    def obtener_por_id(sede_id: int) -> Optional[Sede]:
+        """Obtener una sede por su ID"""
+        return SedeRepository.get_by_id(sede_id)
+
+    @staticmethod
+    def contar_disponibles() -> int:
+        """Contar sedes disponibles"""
+        return SedeRepository.count_disponibles()
+
+    @staticmethod
+    def _validar_capacidad(capacidad: Optional[int]):
+        if capacidad is None:
+            return
+        if isinstance(capacidad, bool) or not isinstance(capacidad, int) or capacidad < 1:
+            raise ValidationError("La capacidad de la sede debe ser un número entero mayor o igual a 1")
+
+    @staticmethod
+    def _validar_texto_obligatorio(valor: Optional[str], mensaje: str) -> str:
+        limpio = valor.strip() if valor else ''
+        if not limpio:
+            raise ValidationError(mensaje)
+        return limpio
+
+    @staticmethod
+    def _validar_capacidad_contra_eventos_futuros(sede_id: int, nueva_capacidad: int):
+        for evento in EventoRepository.get_futuros_by_sede(sede_id):
+            if evento.cupo_maximo is not None and nueva_capacidad < evento.cupo_maximo:
+                raise ValidationError(
+                    f"La capacidad ({nueva_capacidad}) no puede ser menor al cupo máximo "
+                    f"del evento futuro '{evento.nombre}' ({evento.cupo_maximo})"
+                )
+            activos = evento.inscritos_activos
+            if nueva_capacidad < activos:
+                raise ValidationError(
+                    f"La capacidad ({nueva_capacidad}) no puede ser menor que los inscritos "
+                    f"activos del evento futuro '{evento.nombre}' ({activos})"
+                )
+
+    @staticmethod
+    def crear(nombre: str, tipo: str, ciudad: str, direccion: str,
+              capacidad: int = None, disponible: bool = True,
+              observaciones: str = None) -> Sede:
+        """Crear una nueva sede con validaciones de negocio"""
+        nombre_limpio = SedeService._validar_texto_obligatorio(nombre, "El nombre de la sede es obligatorio")
+        ciudad_limpia = SedeService._validar_texto_obligatorio(ciudad, "La ciudad de la sede es obligatoria")
+        direccion_limpia = SedeService._validar_texto_obligatorio(
+            direccion, "La dirección de la sede es obligatoria"
+        )
+        if tipo not in SedeService.TIPOS_VALIDOS:
+            raise ValidationError(f"Tipo de escenario inválido: '{tipo}'")
+
+        if SedeRepository.get_by_nombre_ci(nombre_limpio):
+            raise ValidationError(f"Ya existe una sede con el nombre '{nombre_limpio}'")
+
+        SedeService._validar_capacidad(capacidad)
+        obs_limpia = observaciones.strip() if observaciones and observaciones.strip() else None
+
+        return SedeRepository.create(
+            nombre=nombre_limpio,
+            tipo=tipo,
+            ciudad=ciudad_limpia,
+            direccion=direccion_limpia,
+            capacidad=capacidad,
+            disponible=disponible,
+            observaciones=obs_limpia,
+        )
+
+    @staticmethod
+    def actualizar(sede_id: int, nombre: str = None, tipo: str = None,
+                   ciudad: str = None, direccion: str = None,
+                   capacidad: int = None, actualizar_capacidad: bool = False,
+                   disponible: bool = None, observaciones: str = None,
+                   actualizar_observaciones: bool = False) -> Sede:
+        """Actualizar una sede existente con validaciones de negocio"""
+        sede = SedeRepository.get_by_id(sede_id)
+        if not sede:
+            raise ValidationError(f"No se encontró la sede con ID {sede_id}")
+
+        if nombre is not None:
+            nombre = SedeService._validar_texto_obligatorio(nombre, "El nombre de la sede no puede estar vacío")
+            duplicada = SedeRepository.get_by_nombre_ci(nombre, exclude_id=sede_id)
+            if duplicada:
+                raise ValidationError(f"Ya existe otra sede con el nombre '{nombre}'")
+
+        if ciudad is not None:
+            ciudad = SedeService._validar_texto_obligatorio(ciudad, "La ciudad de la sede no puede estar vacía")
+        if direccion is not None:
+            direccion = SedeService._validar_texto_obligatorio(
+                direccion, "La dirección de la sede no puede estar vacía"
+            )
+        if tipo is not None and tipo not in SedeService.TIPOS_VALIDOS:
+            raise ValidationError(f"Tipo de escenario inválido: '{tipo}'")
+
+        if actualizar_capacidad or capacidad is not None:
+            SedeService._validar_capacidad(capacidad)
+            if capacidad is not None:
+                SedeService._validar_capacidad_contra_eventos_futuros(sede_id, capacidad)
+            actualizar_capacidad = True
+
+        obs_final = None
+        if actualizar_observaciones:
+            obs_final = observaciones.strip() if observaciones and observaciones.strip() else None
+
+        return SedeRepository.update(
+            sede,
+            nombre=nombre,
+            tipo=tipo,
+            ciudad=ciudad,
+            direccion=direccion,
+            capacidad=capacidad,
+            actualizar_capacidad=actualizar_capacidad,
+            disponible=disponible,
+            observaciones=obs_final,
+            actualizar_observaciones=actualizar_observaciones,
+        )
+
+    @staticmethod
+    def eliminar(sede_id: int) -> bool:
+        """Eliminar una sede validando que no tenga eventos asociados"""
+        sede = SedeRepository.get_by_id(sede_id)
+        if not sede:
+            raise ValidationError(f"No se encontró la sede con ID {sede_id}")
+
+        if EventoRepository.get_by_sede(sede_id).exists():
+            raise ValidationError(
+                f"No se puede eliminar la sede '{sede.nombre}' porque tiene eventos asociados"
+            )
+
+        return SedeRepository.delete(sede_id)
 
