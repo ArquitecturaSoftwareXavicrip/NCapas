@@ -1,51 +1,49 @@
 # Sistema de Eventos Deportivos
 
-Sistema web desarrollado con Django que implementa una arquitectura en 3 capas y el patrón MVC para la gestión de eventos deportivos, deportes y participantes.
+Sistema web desarrollado con Django que implementa una arquitectura en 4 capas y el patrón MVC para la gestión de eventos deportivos, deportes y participantes.
+
+## Trabajo en equipo
+
+El reparto de funcionalidades, las ramas y las reglas de trabajo están en [AGENTS.md](AGENTS.md).
 
 ## Arquitectura del Sistema
 
-El proyecto sigue una arquitectura en 3 capas bien definida:
+El proyecto tiene 4 capas. Cada una solo llama a la que está justo debajo.
 
 ```
-┌─────────────────────────────────────┐
-│   Capa de Presentación (Views)     │
-│   - Controllers (Django Views)      │
-│   - Templates (HTML)                │
-└─────────────────────────────────────┘
-              ↓
-┌─────────────────────────────────────┐
-│   Capa de Lógica de Negocio         │
-│   - Services (Business Logic)       │
-└─────────────────────────────────────┘
-              ↓
-┌─────────────────────────────────────┐
-│   Capa de Acceso a Datos            │
-│   - Models (Django ORM)              │
-│   - Repositories (Data Access)      │
-└─────────────────────────────────────┘
+┌──────────────────────────────────────────────┐
+│ 1. PRESENTACIÓN                              │
+│    Vistas, formularios, plantillas, rutas    │
+└──────────────────────────────────────────────┘
+                      ↓
+┌──────────────────────────────────────────────┐
+│ 2. NEGOCIO                                   │
+│    Reglas: decide si algo se permite         │
+└──────────────────────────────────────────────┘
+                      ↓
+┌──────────────────────────────────────────────┐
+│ 3. LÓGICA                                    │
+│    Operaciones: limpia, busca y guarda       │
+└──────────────────────────────────────────────┘
+                      ↓
+┌──────────────────────────────────────────────┐
+│ 4. ACCESO A DATOS                            │
+│    Modelos (ORM) y repositorios              │
+└──────────────────────────────────────────────┘
 ```
 
-### Capas Implementadas
-
-1. **Capa de Presentación**
-   - `views.py`: Controladores que manejan las peticiones HTTP
-   - `templates/`: Vistas HTML para la interfaz de usuario
-   - `forms.py`: Formularios Django para validación de entrada
-
-2. **Capa de Lógica de Negocio**
-   - `services.py`: Servicios que contienen la lógica de negocio y validaciones
-   - `DeporteService`, `EventoService`, `ParticipanteService`
-
-3. **Capa de Acceso a Datos**
-   - `models.py`: Modelos de datos (Django ORM)
-   - `repositories.py`: Repositorios que abstraen el acceso a la base de datos
-   - `DeporteRepository`, `EventoRepository`, `ParticipanteRepository`
+| Capa | Carpeta | Hace | No hace | Puede importar |
+|---|---|---|---|---|
+| Presentación | `eventos/presentacion/` | Recibir peticiones, validar el formato, mostrar páginas | Reglas de negocio, consultas | Negocio |
+| Negocio | `eventos/negocio/` | Aplicar las reglas y lanzar `ReglaNegocioError` | HTTP, consultas directas | Lógica |
+| Lógica | `eventos/logica/` | Limpiar datos, buscar y ejecutar operaciones | Decidir si algo se permite | Acceso a Datos |
+| Acceso a Datos | `eventos/datos/` | Modelos y consultas | Reglas | Nada de las otras capas |
 
 ## Características
 
 - ✅ CRUD completo para Deportes, Eventos y Participantes
 - ✅ Relaciones entre entidades (Evento-Deporte, Evento-Participantes)
-- ✅ Validaciones de negocio en la capa de servicios
+- ✅ Validaciones de negocio en la capa de Negocio
 - ✅ Separación clara de responsabilidades entre capas
 - ✅ Interfaz web funcional con navegación entre páginas
 - ✅ Admin de Django configurado para gestión rápida
@@ -131,40 +129,29 @@ python manage.py runserver
 ## Estructura del Proyecto
 
 ```
-arquitecturaCapas/
-├── manage.py
-├── requirements.txt
-├── README.md
-├── eventos_deportivos/          # Proyecto Django principal
-│   ├── settings.py
+eventos/
+├── presentacion/        # Capa 1
+│   ├── views.py
+│   ├── forms.py
 │   ├── urls.py
-│   └── wsgi.py
-├── eventos/                     # Aplicación Django
-│   ├── models.py                # Capa de Acceso a Datos - Models
-│   ├── repositories.py          # Capa de Acceso a Datos - Repositories
-│   ├── services.py              # Capa de Lógica de Negocio
-│   ├── views.py                 # Capa de Presentación - Controllers
-│   ├── forms.py                 # Formularios Django
-│   ├── urls.py                  # URLs de la aplicación
-│   ├── admin.py                 # Configuración del admin
-│   └── templates/               # Capa de Presentación - Views (Templates)
-│       └── eventos/
-│           ├── base.html
-│           ├── home.html
-│           ├── lista_deportes.html
-│           ├── crear_deporte.html
-│           ├── detalle_deporte.html
-│           ├── lista_eventos.html
-│           ├── crear_evento.html
-│           ├── detalle_evento.html
-│           ├── lista_participantes.html
-│           └── crear_participante.html
-├── static/                      # Archivos estáticos
-│   └── css/
-│       └── style.css
-└── .github/                     # GitHub Actions workflows
-    └── workflows/
-        └── ci.yml               # Pipeline de CI/CD
+│   └── templates/eventos/
+├── negocio/             # Capa 2
+│   ├── deportes.py
+│   ├── eventos.py
+│   ├── participantes.py
+│   └── errores.py
+├── logica/              # Capa 3
+│   ├── deportes.py
+│   ├── eventos.py
+│   ├── participantes.py
+│   └── utilidades.py
+├── datos/               # Capa 4
+│   ├── models.py
+│   └── repositories.py
+├── models.py            # Django busca aquí los modelos; los toma de datos/
+├── admin.py             # Panel de Django: usa los modelos directamente, sin pasar por las capas
+├── migrations/
+└── tests.py             # Reglas, páginas y dependencias entre capas
 ```
 
 ## Reglas de Negocio Implementadas
@@ -187,9 +174,9 @@ arquitecturaCapas/
 ## Flujo de Datos
 
 ```
-Usuario → View (Controller) → Service (Business Logic) → Repository (Data Access) → Model (Database)
-         ↓
-      Template (View) ← Response
+Usuario → Vista → Negocio → Lógica → Repositorio → Modelo (base de datos)
+            ↓
+        Plantilla → Respuesta
 ```
 
 ## CI/CD
@@ -197,7 +184,7 @@ Usuario → View (Controller) → Service (Business Logic) → Repository (Data 
 El proyecto incluye un pipeline de GitHub Actions (`.github/workflows/ci.yml`) que ejecuta:
 
 - **Lint**: Verificación de código Python con flake8
-- **Tests**: Ejecución de tests unitarios de Django
+- **Tests**: Ejecución de tests de Django (`python manage.py test eventos`)
 - **Migrations Check**: Verificación de migraciones
 - **Security Scan**: Escaneo de vulnerabilidades en dependencias
 - **Build**: Verificación de construcción exitosa

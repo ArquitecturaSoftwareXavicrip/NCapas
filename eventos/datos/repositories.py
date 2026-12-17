@@ -185,6 +185,16 @@ class EventoRepository:
             return False
 
     @staticmethod
+    def get_by_participante(participante_id: int) -> QuerySet[Evento]:
+        """Obtener los eventos en los que está inscrito un participante"""
+        return Evento.objects.filter(participantes__pk=participante_id).select_related('deporte')
+
+    @staticmethod
+    def existe_inscripcion(evento_id: int, participante_id: int) -> bool:
+        """Indicar si un participante ya está inscrito en un evento"""
+        return EventoParticipante.objects.filter(evento_id=evento_id, participante_id=participante_id).exists()
+
+    @staticmethod
     def agregar_participante(evento_id: int, participante_id: int, numero_inscripcion: str = None) -> EventoParticipante:
         """Agregar un participante a un evento"""
         evento = Evento.objects.get(pk=evento_id)

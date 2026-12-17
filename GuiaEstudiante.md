@@ -16,7 +16,7 @@
 
 ## Introducción
 
-Esta guía te ayudará a entender cómo funciona el Sistema de Eventos Deportivos y cómo puedes extenderlo agregando nuevos componentes siguiendo la arquitectura en 3 capas.
+Esta guía te ayudará a entender cómo funciona el Sistema de Eventos Deportivos y cómo puedes extenderlo agregando nuevos componentes siguiendo la arquitectura en 4 capas.
 
 ### Requisitos Previos
 
@@ -29,598 +29,310 @@ Esta guía te ayudará a entender cómo funciona el Sistema de Eventos Deportivo
 
 ## ¿Cómo Funciona el Proyecto?
 
-### Arquitectura en 3 Capas
+### Arquitectura en 4 Capas
 
-El proyecto sigue una arquitectura en 3 capas que separa las responsabilidades:
+Cada capa solo llama a la que está justo debajo:
 
 ```
-┌─────────────────────────────────────┐
-│   CAPA DE PRESENTACIÓN              │
-│   - Recibe peticiones HTTP          │
-│   - Muestra información al usuario  │
-└─────────────────────────────────────┘
-              ↓
-┌─────────────────────────────────────┐
-│   CAPA DE LÓGICA DE NEGOCIO         │
-│   - Aplica reglas de negocio        │
-│   - Valida operaciones               │
-└─────────────────────────────────────┘
-              ↓
-┌─────────────────────────────────────┐
-│   CAPA DE ACCESO A DATOS            │
-│   - Guarda y recupera datos         │
-│   - Interactúa con la base de datos │
-└─────────────────────────────────────┘
+┌──────────────────────────────────────────────┐
+│ 1. PRESENTACIÓN                              │
+│    Vistas, formularios, plantillas, rutas    │
+└──────────────────────────────────────────────┘
+                      ↓
+┌──────────────────────────────────────────────┐
+│ 2. NEGOCIO                                   │
+│    Reglas: decide si algo se permite         │
+└──────────────────────────────────────────────┘
+                      ↓
+┌──────────────────────────────────────────────┐
+│ 3. LÓGICA                                    │
+│    Operaciones: limpia, busca y guarda       │
+└──────────────────────────────────────────────┘
+                      ↓
+┌──────────────────────────────────────────────┐
+│ 4. ACCESO A DATOS                            │
+│    Modelos (ORM) y repositorios              │
+└──────────────────────────────────────────────┘
 ```
 
-### Componentes Principales
-
-1. **Models** (`models.py`): Define la estructura de datos
-2. **Repositories** (`repositories.py`): Accede a la base de datos
-3. **Services** (`services.py`): Contiene la lógica de negocio
-4. **Views** (`views.py`): Maneja las peticiones HTTP
-5. **Forms** (`forms.py`): Valida datos de entrada
-6. **Templates** (`templates/`): Muestra la interfaz al usuario
+| Capa | Carpeta | Hace | No hace | Puede importar |
+|---|---|---|---|---|
+| Presentación | `eventos/presentacion/` | Recibir peticiones, validar el formato, mostrar páginas | Reglas de negocio, consultas | Negocio |
+| Negocio | `eventos/negocio/` | Aplicar las reglas y lanzar `ReglaNegocioError` | HTTP, consultas directas | Lógica |
+| Lógica | `eventos/logica/` | Limpiar datos, buscar y ejecutar operaciones | Decidir si algo se permite | Acceso a Datos |
+| Acceso a Datos | `eventos/datos/` | Modelos y consultas | Reglas | Nada de las otras capas |
 
 ---
 
 ## Estructura del Proyecto
 
 ```
-arquitecturaCapas/
-├── manage.py                    # Script de administración de Django
-├── requirements.txt             # Dependencias del proyecto
-├── README.md                    # Documentación principal
-├── Arquitectura.md              # Documentación de arquitectura
-├── GuiaEstudiante.md           # Esta guía
-├── Dockerfile                   # Configuración de Docker
-├── docker-compose.yml           # Orquestación de contenedores
-├── eventos_deportivos/          # Configuración del proyecto Django
-│   ├── settings.py              # Configuración del proyecto
-│   ├── urls.py                  # URLs principales
-│   └── wsgi.py                  # Configuración WSGI
-├── eventos/                     # Aplicación principal
-│   ├── models.py                # Capa de Datos - Modelos
-│   ├── repositories.py           # Capa de Datos - Repositorios
-│   ├── services.py              # Capa de Negocio - Servicios
-│   ├── views.py                 # Capa de Presentación - Controladores
-│   ├── forms.py                 # Capa de Presentación - Formularios
-│   ├── urls.py                  # URLs de la aplicación
-│   ├── admin.py                 # Configuración del admin
-│   └── templates/               # Capa de Presentación - Vistas HTML
-│       └── eventos/
-│           ├── base.html
-│           ├── home.html
-│           └── ...
-└── static/                      # Archivos estáticos (CSS, JS, imágenes)
-    └── css/
-        └── style.css
+eventos/
+├── presentacion/        # Capa 1
+│   ├── views.py
+│   ├── forms.py
+│   ├── urls.py
+│   └── templates/eventos/
+├── negocio/             # Capa 2
+│   ├── deportes.py
+│   ├── eventos.py
+│   ├── participantes.py
+│   └── errores.py
+├── logica/              # Capa 3
+│   ├── deportes.py
+│   ├── eventos.py
+│   ├── participantes.py
+│   └── utilidades.py
+├── datos/               # Capa 4
+│   ├── models.py
+│   └── repositories.py
+├── models.py            # Django busca aquí los modelos; los toma de datos/
+├── admin.py             # Panel de Django: usa los modelos directamente, sin pasar por las capas
+├── migrations/
+└── tests.py             # Reglas, páginas y dependencias entre capas
 ```
 
 ---
 
 ## Flujo de una Petición
 
-Cuando un usuario realiza una acción (por ejemplo, crear un evento), esto es lo que sucede:
-
 ### Ejemplo: Crear un Evento
 
-```
-1. Usuario hace clic en "Crear Evento"
-   ↓
-2. Navegador envía petición HTTP POST a /eventos/crear/
-   ↓
-3. Django URL Router encuentra la ruta en urls.py
-   ↓
-4. EventoCreateView (Controller) recibe la petición
-   ↓
-5. EventoForm valida el formato de los datos
-   ↓
-6. EventoService.crear() aplica reglas de negocio:
-   - Valida que la fecha no sea en el pasado
-   - Valida que el deporte exista
-   ↓
-7. EventoRepository.create() guarda en la base de datos
-   ↓
-8. Model.save() ejecuta INSERT en SQLite
-   ↓
-9. Controller muestra mensaje de éxito
-   ↓
-10. Template renderiza la lista de eventos actualizada
-    ↓
-11. Usuario ve el nuevo evento en la lista
-```
+1. El navegador envía un POST a `/eventos/crear/`.
+2. `EventoFormView` (Presentación) valida el formato con `EventoForm`.
+3. `EventoNegocio.crear()` (Negocio) comprueba las reglas: nombre, lugar, deporte existente y fecha futura.
+4. `EventoLogica.crear()` (Lógica) recibe los datos ya limpios.
+5. `EventoRepository.create()` (Acceso a Datos) los guarda.
+6. La vista muestra el mensaje de éxito y redirige a la lista.
 
-### Código del Flujo
-
-**1. URL Routing** (`eventos/urls.py`):
-```python
-path('eventos/crear/', views.EventoCreateView.as_view(), name='crear_evento'),
-```
-
-**2. Controller** (`eventos/views.py`):
-```python
-class EventoCreateView(CreateView):
-    model = Evento
-    form_class = EventoForm
-    template_name = 'eventos/crear_evento.html'
-    success_url = reverse_lazy('eventos:lista_eventos')
-
-    def form_valid(self, form):
-        try:
-            nombre = form.cleaned_data['nombre']
-            deporte_id = form.cleaned_data['deporte'].id
-            fecha = form.cleaned_data['fecha']
-            lugar = form.cleaned_data['lugar']
-            descripcion = form.cleaned_data.get('descripcion', '')
-            
-            # Llama al servicio (Capa de Negocio)
-            EventoService.crear(
-                nombre=nombre,
-                deporte_id=deporte_id,
-                fecha=fecha,
-                lugar=lugar,
-                descripcion=descripcion
-            )
-            messages.success(self.request, f'Evento "{nombre}" creado exitosamente.')
-            return redirect(self.success_url)
-        except ValidationError as e:
-            messages.error(self.request, str(e))
-            return self.form_invalid(form)
-```
-
-**3. Service** (`eventos/services.py`):
-```python
-@staticmethod
-def crear(nombre: str, deporte_id: int, fecha, lugar: str, descripcion: str = None) -> Evento:
-    # Validaciones de negocio
-    if not nombre or not nombre.strip():
-        raise ValidationError("El nombre del evento es obligatorio")
-    
-    # Validar que el deporte exista
-    deporte = DeporteRepository.get_by_id(deporte_id)
-    if not deporte:
-        raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
-    
-    # Validar que la fecha no sea en el pasado
-    if fecha and fecha < timezone.now():
-        raise ValidationError("No se pueden crear eventos en el pasado")
-    
-    # Llama al repositorio (Capa de Datos)
-    return EventoRepository.create(
-        nombre=nombre.strip(),
-        deporte_id=deporte_id,
-        fecha=fecha,
-        lugar=lugar.strip(),
-        descripcion=descripcion
-    )
-```
-
-**4. Repository** (`eventos/repositories.py`):
-```python
-@staticmethod
-def create(nombre: str, deporte_id: int, fecha, lugar: str, descripcion: str = None) -> Evento:
-    """Crear un nuevo evento"""
-    return Evento.objects.create(
-        nombre=nombre,
-        deporte_id=deporte_id,
-        fecha=fecha,
-        lugar=lugar,
-        descripcion=descripcion
-    )
-```
-
-**5. Model** (`eventos/models.py`):
-```python
-class Evento(models.Model):
-    nombre = models.CharField(max_length=200, verbose_name="Nombre")
-    deporte = models.ForeignKey(Deporte, on_delete=models.CASCADE)
-    fecha = models.DateTimeField(verbose_name="Fecha del Evento")
-    lugar = models.CharField(max_length=200, verbose_name="Lugar")
-    descripcion = models.TextField(blank=True, null=True)
-    # ...
-```
+Si una regla falla, Negocio lanza `ReglaNegocioError` y la vista muestra el mensaje en el formulario.
 
 ---
 
 ## Cómo Agregar un Nuevo Componente
 
-Para agregar un nuevo componente (por ejemplo, "Equipo"), debes seguir estos pasos en orden:
+Para agregar "Equipo", avanza de la capa de abajo hacia la de arriba.
 
-### Paso 1: Crear el Model (Capa de Datos)
+### Paso 1: Modelo (Acceso a Datos)
 
-**Archivo**: `eventos/models.py`
+En `eventos/datos/models.py`:
 
 ```python
 class Equipo(models.Model):
-    """Modelo para representar un equipo deportivo"""
     nombre = models.CharField(max_length=100, unique=True, verbose_name="Nombre")
-    deporte = models.ForeignKey(
-        Deporte,
-        on_delete=models.CASCADE,
-        related_name='equipos',
-        verbose_name="Deporte"
-    )
+    deporte = models.ForeignKey(Deporte, on_delete=models.CASCADE, related_name='equipos')
     ciudad = models.CharField(max_length=100, verbose_name="Ciudad")
     fecha_fundacion = models.DateField(blank=True, null=True, verbose_name="Fecha de Fundación")
-    fecha_creacion = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Creación")
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        verbose_name = "Equipo"
-        verbose_name_plural = "Equipos"
         ordering = ['nombre']
-
-    def __str__(self):
-        return f"{self.nombre} ({self.deporte.nombre})"
 ```
 
-**Después de crear el modelo, ejecuta**:
+Agrega `Equipo` a la importación de `eventos/models.py` y ejecuta:
+
 ```bash
 python manage.py makemigrations
 python manage.py migrate
 ```
 
-### Paso 2: Crear el Repository (Capa de Datos)
+### Paso 2: Repositorio (Acceso a Datos)
 
-**Archivo**: `eventos/repositories.py`
+En `eventos/datos/repositories.py`:
 
 ```python
 class EquipoRepository:
-    """Repositorio para operaciones de acceso a datos de Equipo"""
 
     @staticmethod
     def get_all():
-        """Obtener todos los equipos"""
         return Equipo.objects.select_related('deporte').all()
 
     @staticmethod
-    def get_by_id(equipo_id: int):
-        """Obtener un equipo por su ID"""
-        try:
-            return Equipo.objects.select_related('deporte').get(pk=equipo_id)
-        except Equipo.DoesNotExist:
-            return None
+    def get_by_id(equipo_id):
+        return Equipo.objects.filter(pk=equipo_id).first()
 
     @staticmethod
-    def get_by_deporte(deporte_id: int):
-        """Obtener equipos filtrados por deporte"""
-        return Equipo.objects.filter(deporte_id=deporte_id).select_related('deporte')
+    def existe_nombre(nombre, excluir_id=None):
+        return Equipo.objects.filter(nombre=nombre).exclude(pk=excluir_id).exists()
 
     @staticmethod
-    def create(nombre: str, deporte_id: int, ciudad: str, fecha_fundacion=None):
-        """Crear un nuevo equipo"""
-        return Equipo.objects.create(
-            nombre=nombre,
-            deporte_id=deporte_id,
-            ciudad=ciudad,
-            fecha_fundacion=fecha_fundacion
-        )
+    def create(**datos):
+        return Equipo.objects.create(**datos)
 
     @staticmethod
-    def update(equipo, nombre: str = None, deporte_id: int = None,
-               ciudad: str = None, fecha_fundacion=None):
-        """Actualizar un equipo existente"""
-        if nombre:
-            equipo.nombre = nombre
-        if deporte_id:
-            equipo.deporte_id = deporte_id
-        if ciudad:
-            equipo.ciudad = ciudad
-        if fecha_fundacion is not None:
-            equipo.fecha_fundacion = fecha_fundacion
+    def update(equipo, **datos):
+        for campo, valor in datos.items():
+            setattr(equipo, campo, valor)
         equipo.save()
         return equipo
 
     @staticmethod
-    def delete(equipo_id: int) -> bool:
-        """Eliminar un equipo por su ID"""
-        try:
-            equipo = Equipo.objects.get(pk=equipo_id)
-            equipo.delete()
-            return True
-        except Equipo.DoesNotExist:
-            return False
+    def delete(equipo_id):
+        Equipo.objects.filter(pk=equipo_id).delete()
 ```
 
-**No olvides importar el modelo al inicio del archivo**:
-```python
-from .models import Deporte, Evento, Participante, Equipo
-```
+### Paso 3: Lógica
 
-### Paso 3: Crear el Service (Capa de Negocio)
-
-**Archivo**: `eventos/services.py`
+Crea `eventos/logica/equipos.py`:
 
 ```python
-class EquipoService:
-    """Servicio con lógica de negocio para Equipo"""
+from ..datos.repositories import EquipoRepository
+from .utilidades import limpiar
+
+
+class EquipoLogica:
 
     @staticmethod
-    def obtener_todos():
-        """Obtener todos los equipos"""
+    def preparar(nombre, deporte_id, ciudad, fecha_fundacion=None):
+        return {'nombre': limpiar(nombre), 'deporte_id': deporte_id,
+                'ciudad': limpiar(ciudad), 'fecha_fundacion': fecha_fundacion}
+
+    @staticmethod
+    def listar():
         return EquipoRepository.get_all()
 
     @staticmethod
-    def obtener_por_id(equipo_id: int):
-        """Obtener un equipo por su ID"""
+    def buscar(equipo_id):
         return EquipoRepository.get_by_id(equipo_id)
 
     @staticmethod
-    def obtener_por_deporte(deporte_id: int):
-        """Obtener equipos filtrados por deporte"""
-        return EquipoRepository.get_by_deporte(deporte_id)
+    def nombre_en_uso(nombre, excluir_id=None):
+        return EquipoRepository.existe_nombre(nombre, excluir_id)
 
     @staticmethod
-    def crear(nombre: str, deporte_id: int, ciudad: str, fecha_fundacion=None):
-        """Crear un nuevo equipo con validaciones de negocio"""
-        # Validar campos obligatorios
-        if not nombre or not nombre.strip():
-            raise ValidationError("El nombre del equipo es obligatorio")
-        if not ciudad or not ciudad.strip():
-            raise ValidationError("La ciudad del equipo es obligatoria")
-
-        # Validar que el deporte exista
-        deporte = DeporteRepository.get_by_id(deporte_id)
-        if not deporte:
-            raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
-
-        # Validar que no exista un equipo con el mismo nombre
-        equipos = EquipoRepository.get_all()
-        if equipos.filter(nombre=nombre.strip()).exists():
-            raise ValidationError(f"Ya existe un equipo con el nombre '{nombre.strip()}'")
-
-        return EquipoRepository.create(
-            nombre=nombre.strip(),
-            deporte_id=deporte_id,
-            ciudad=ciudad.strip(),
-            fecha_fundacion=fecha_fundacion
-        )
+    def crear(datos):
+        return EquipoRepository.create(**datos)
 
     @staticmethod
-    def actualizar(equipo_id: int, nombre: str = None, deporte_id: int = None,
-                   ciudad: str = None, fecha_fundacion=None):
-        """Actualizar un equipo existente con validaciones"""
-        equipo = EquipoRepository.get_by_id(equipo_id)
-        if not equipo:
-            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
-
-        # Validar nombre si se proporciona
-        if nombre:
-            nombre_limpio = nombre.strip()
-            if not nombre_limpio:
-                raise ValidationError("El nombre del equipo no puede estar vacío")
-            nombre = nombre_limpio
-
-        # Validar ciudad si se proporciona
-        if ciudad:
-            ciudad_limpio = ciudad.strip()
-            if not ciudad_limpio:
-                raise ValidationError("La ciudad del equipo no puede estar vacía")
-            ciudad = ciudad_limpio
-
-        # Validar deporte si se proporciona
-        if deporte_id:
-            deporte = DeporteRepository.get_by_id(deporte_id)
-            if not deporte:
-                raise ValidationError(f"No se encontró el deporte con ID {deporte_id}")
-
-        return EquipoRepository.update(
-            equipo,
-            nombre=nombre,
-            deporte_id=deporte_id,
-            ciudad=ciudad,
-            fecha_fundacion=fecha_fundacion
-        )
+    def actualizar(equipo, datos):
+        return EquipoRepository.update(equipo, **datos)
 
     @staticmethod
-    def eliminar(equipo_id: int) -> bool:
-        """Eliminar un equipo con validaciones de negocio"""
-        equipo = EquipoRepository.get_by_id(equipo_id)
-        if not equipo:
-            raise ValidationError(f"No se encontró el equipo con ID {equipo_id}")
-
-        # Aquí puedes agregar validaciones adicionales
-        # Por ejemplo: no permitir eliminar equipos con eventos asociados
-
-        return EquipoRepository.delete(equipo_id)
+    def eliminar(equipo_id):
+        EquipoRepository.delete(equipo_id)
 ```
 
-**No olvides importar al inicio del archivo**:
+### Paso 4: Negocio
+
+Crea `eventos/negocio/equipos.py`:
+
 ```python
-from .repositories import DeporteRepository, EventoRepository, ParticipanteRepository, EquipoRepository
+from ..logica.equipos import EquipoLogica
+from .errores import ReglaNegocioError
+
+
+class EquipoNegocio:
+
+    @staticmethod
+    def obtener_todos():
+        return EquipoLogica.listar()
+
+    @staticmethod
+    def obtener_por_id(equipo_id):
+        return EquipoLogica.buscar(equipo_id)
+
+    @staticmethod
+    def _validar(datos, excluir_id=None):
+        if not datos['nombre'] or not datos['ciudad']:
+            raise ReglaNegocioError("El nombre y la ciudad son obligatorios")
+        if EquipoLogica.nombre_en_uso(datos['nombre'], excluir_id):
+            raise ReglaNegocioError(f"Ya existe un equipo con el nombre '{datos['nombre']}'")
+
+    @classmethod
+    def crear(cls, nombre, deporte_id, ciudad, fecha_fundacion=None):
+        datos = EquipoLogica.preparar(nombre, deporte_id, ciudad, fecha_fundacion)
+        cls._validar(datos)
+        return EquipoLogica.crear(datos)
+
+    @classmethod
+    def actualizar(cls, equipo_id, nombre, deporte_id, ciudad, fecha_fundacion=None):
+        datos = EquipoLogica.preparar(nombre, deporte_id, ciudad, fecha_fundacion)
+        cls._validar(datos, excluir_id=equipo_id)
+        return EquipoLogica.actualizar(EquipoLogica.buscar(equipo_id), datos)
+
+    @staticmethod
+    def eliminar(equipo_id):
+        EquipoLogica.eliminar(equipo_id)
 ```
 
-### Paso 4: Crear el Form (Capa de Presentación)
+### Paso 5: Formulario (Presentación)
 
-**Archivo**: `eventos/forms.py`
+En `eventos/presentacion/forms.py`:
 
 ```python
-class EquipoForm(forms.ModelForm):
-    """Formulario para crear y editar Equipos"""
+class EquipoForm(forms.Form):
+    nombre = _texto('Nombre del Equipo', 'Ingrese el nombre', 100)
+    deporte = forms.TypedChoiceField(label='Deporte', coerce=int,
+                                     widget=forms.Select(attrs={'class': 'form-control'}))
+    ciudad = _texto('Ciudad', 'Ingrese la ciudad', 100)
+    fecha_fundacion = forms.DateField(
+        label='Fecha de Fundación', required=False,
+        widget=forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}, format='%Y-%m-%d'))
 
-    class Meta:
-        model = Equipo
-        fields = ['nombre', 'deporte', 'ciudad', 'fecha_fundacion']
-        widgets = {
-            'nombre': forms.TextInput(attrs={
-                'class': 'form-control',
-                'placeholder': 'Ingrese el nombre del equipo'
-            }),
-            'deporte': forms.Select(attrs={
-                'class': 'form-control'
-            }),
-            'ciudad': forms.TextInput(attrs={
-                'class': 'form-control',
-                'placeholder': 'Ingrese la ciudad'
-            }),
-            'fecha_fundacion': forms.DateInput(attrs={
-                'class': 'form-control',
-                'type': 'date'
-            })
-        }
-        labels = {
-            'nombre': 'Nombre del Equipo',
-            'deporte': 'Deporte',
-            'ciudad': 'Ciudad',
-            'fecha_fundacion': 'Fecha de Fundación'
-        }
-
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, deportes=(), **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['deporte'].queryset = Deporte.objects.all().order_by('nombre')
-
-    def clean_nombre(self):
-        nombre = self.cleaned_data.get('nombre')
-        if nombre:
-            nombre = nombre.strip()
-            if not nombre:
-                raise ValidationError("El nombre no puede estar vacío")
-        return nombre
-
-    def clean_ciudad(self):
-        ciudad = self.cleaned_data.get('ciudad')
-        if ciudad:
-            ciudad = ciudad.strip()
-            if not ciudad:
-                raise ValidationError("La ciudad no puede estar vacía")
-        return ciudad
+        self.fields['deporte'].choices = [('', '---------')] + [(d.pk, d.nombre) for d in deportes]
 ```
 
-**No olvides importar el modelo**:
+### Paso 6: Vistas (Presentación)
+
+En `eventos/presentacion/views.py`, importa `EquipoNegocio` y `EquipoForm` y hereda de las vistas base:
+
 ```python
-from .models import Deporte, Evento, Participante, Equipo
+class EquipoListView(ListaView):
+    negocio = EquipoNegocio
+    plantilla = 'eventos/lista_equipos.html'
+    nombre_contexto = 'equipos'
+
+
+class EquipoDetailView(DetalleView):
+    negocio = EquipoNegocio
+    plantilla = 'eventos/detalle_equipo.html'
+    nombre_contexto = 'equipo'
+
+
+class EquipoFormView(FormularioView):
+    negocio = EquipoNegocio
+    formulario = EquipoForm
+    plantilla = 'eventos/crear_equipo.html'
+    url_exito = 'eventos:lista_equipos'
+    mensaje_creado = 'Equipo creado exitosamente.'
+    mensaje_actualizado = 'Equipo actualizado exitosamente.'
+
+    def opciones_formulario(self):
+        return {'deportes': DeporteNegocio.obtener_todos()}
+
+    def valores_iniciales(self, equipo):
+        return {'nombre': equipo.nombre, 'deporte': equipo.deporte_id,
+                'ciudad': equipo.ciudad, 'fecha_fundacion': equipo.fecha_fundacion}
+
+    def datos_para_negocio(self, datos):
+        datos['deporte_id'] = datos.pop('deporte')
+        return datos
+
+
+class EquipoDeleteView(EliminarView):
+    negocio = EquipoNegocio
+    plantilla = 'eventos/eliminar_equipo.html'
+    url_exito = 'eventos:lista_equipos'
+    mensaje = 'Equipo eliminado exitosamente.'
 ```
 
-### Paso 5: Crear las Views (Capa de Presentación)
+### Paso 7: URLs (Presentación)
 
-**Archivo**: `eventos/views.py`
-
-```python
-from .services import DeporteService, EventoService, ParticipanteService, EquipoService
-from .forms import DeporteForm, EventoForm, ParticipanteForm, EquipoForm
-
-# Agregar al final del archivo
-
-class EquipoListView(ListView):
-    """Vista para listar todos los equipos"""
-    model = Equipo
-    template_name = 'eventos/lista_equipos.html'
-    context_object_name = 'equipos'
-
-    def get_queryset(self):
-        return EquipoService.obtener_todos()
-
-
-class EquipoCreateView(CreateView):
-    """Vista para crear un nuevo equipo"""
-    model = Equipo
-    form_class = EquipoForm
-    template_name = 'eventos/crear_equipo.html'
-    success_url = reverse_lazy('eventos:lista_equipos')
-
-    def form_valid(self, form):
-        try:
-            nombre = form.cleaned_data['nombre']
-            deporte_id = form.cleaned_data['deporte'].id
-            ciudad = form.cleaned_data['ciudad']
-            fecha_fundacion = form.cleaned_data.get('fecha_fundacion')
-            
-            EquipoService.crear(
-                nombre=nombre,
-                deporte_id=deporte_id,
-                ciudad=ciudad,
-                fecha_fundacion=fecha_fundacion
-            )
-            messages.success(self.request, f'Equipo "{nombre}" creado exitosamente.')
-            return redirect(self.success_url)
-        except ValidationError as e:
-            messages.error(self.request, str(e))
-            return self.form_invalid(form)
-
-
-class EquipoDetailView(DetailView):
-    """Vista para ver los detalles de un equipo"""
-    model = Equipo
-    template_name = 'eventos/detalle_equipo.html'
-    context_object_name = 'equipo'
-
-    def get_object(self):
-        equipo_id = self.kwargs.get('pk')
-        equipo = EquipoService.obtener_por_id(equipo_id)
-        if not equipo:
-            messages.error(self.request, 'Equipo no encontrado.')
-            return None
-        return equipo
-
-
-class EquipoUpdateView(UpdateView):
-    """Vista para actualizar un equipo"""
-    model = Equipo
-    form_class = EquipoForm
-    template_name = 'eventos/crear_equipo.html'
-    success_url = reverse_lazy('eventos:lista_equipos')
-
-    def form_valid(self, form):
-        try:
-            equipo_id = self.kwargs.get('pk')
-            nombre = form.cleaned_data.get('nombre')
-            deporte_id = form.cleaned_data.get('deporte').id if form.cleaned_data.get('deporte') else None
-            ciudad = form.cleaned_data.get('ciudad')
-            fecha_fundacion = form.cleaned_data.get('fecha_fundacion')
-            
-            EquipoService.actualizar(
-                equipo_id,
-                nombre=nombre,
-                deporte_id=deporte_id,
-                ciudad=ciudad,
-                fecha_fundacion=fecha_fundacion
-            )
-            messages.success(self.request, 'Equipo actualizado exitosamente.')
-            return redirect(self.success_url)
-        except ValidationError as e:
-            messages.error(self.request, str(e))
-            return self.form_invalid(form)
-
-
-class EquipoDeleteView(DeleteView):
-    """Vista para eliminar un equipo"""
-    model = Equipo
-    template_name = 'eventos/eliminar_equipo.html'
-    success_url = reverse_lazy('eventos:lista_equipos')
-
-    def delete(self, request, *args, **kwargs):
-        try:
-            equipo_id = self.kwargs.get('pk')
-            EquipoService.eliminar(equipo_id)
-            messages.success(self.request, 'Equipo eliminado exitosamente.')
-            return redirect(self.success_url)
-        except ValidationError as e:
-            messages.error(self.request, str(e))
-            return redirect(self.success_url)
-```
-
-**No olvides importar el modelo**:
-```python
-from .models import Deporte, Evento, Participante, Equipo
-```
-
-### Paso 6: Crear las URLs
-
-**Archivo**: `eventos/urls.py`
+En `eventos/presentacion/urls.py`:
 
 ```python
-# Agregar estas rutas al urlpatterns
-
 path('equipos/', views.EquipoListView.as_view(), name='lista_equipos'),
-path('equipos/crear/', views.EquipoCreateView.as_view(), name='crear_equipo'),
+path('equipos/crear/', views.EquipoFormView.as_view(), name='crear_equipo'),
 path('equipos/<int:pk>/', views.EquipoDetailView.as_view(), name='detalle_equipo'),
-path('equipos/<int:pk>/editar/', views.EquipoUpdateView.as_view(), name='editar_equipo'),
+path('equipos/<int:pk>/editar/', views.EquipoFormView.as_view(), name='editar_equipo'),
 path('equipos/<int:pk>/eliminar/', views.EquipoDeleteView.as_view(), name='eliminar_equipo'),
 ```
 
-### Paso 7: Crear los Templates
+### Paso 8: Crear los Templates
 
-**Archivo**: `eventos/templates/eventos/lista_equipos.html`
+**Archivo**: `eventos/presentacion/templates/eventos/lista_equipos.html`
 
 ```html
 {% extends 'eventos/base.html' %}
@@ -672,7 +384,7 @@ path('equipos/<int:pk>/eliminar/', views.EquipoDeleteView.as_view(), name='elimi
 {% endblock %}
 ```
 
-**Archivo**: `eventos/templates/eventos/crear_equipo.html`
+**Archivo**: `eventos/presentacion/templates/eventos/crear_equipo.html`
 
 ```html
 {% extends 'eventos/base.html' %}
@@ -723,7 +435,7 @@ path('equipos/<int:pk>/eliminar/', views.EquipoDeleteView.as_view(), name='elimi
 {% endblock %}
 ```
 
-**Archivo**: `eventos/templates/eventos/detalle_equipo.html`
+**Archivo**: `eventos/presentacion/templates/eventos/detalle_equipo.html`
 
 ```html
 {% extends 'eventos/base.html' %}
@@ -764,7 +476,7 @@ path('equipos/<int:pk>/eliminar/', views.EquipoDeleteView.as_view(), name='elimi
 {% endblock %}
 ```
 
-**Archivo**: `eventos/templates/eventos/eliminar_equipo.html`
+**Archivo**: `eventos/presentacion/templates/eventos/eliminar_equipo.html`
 
 ```html
 {% extends 'eventos/base.html' %}
@@ -796,12 +508,12 @@ path('equipos/<int:pk>/eliminar/', views.EquipoDeleteView.as_view(), name='elimi
 {% endblock %}
 ```
 
-### Paso 8: Registrar en el Admin
+### Paso 9: Registrar en el Admin
 
 **Archivo**: `eventos/admin.py`
 
 ```python
-from .models import Deporte, Evento, Participante, Equipo
+from .datos.models import Deporte, Evento, Participante, Equipo
 
 @admin.register(Equipo)
 class EquipoAdmin(admin.ModelAdmin):
@@ -811,9 +523,9 @@ class EquipoAdmin(admin.ModelAdmin):
     ordering = ('nombre',)
 ```
 
-### Paso 9: Actualizar la Navegación
+### Paso 10: Actualizar la Navegación
 
-**Archivo**: `eventos/templates/eventos/base.html`
+**Archivo**: `eventos/presentacion/templates/eventos/base.html`
 
 Agregar en el menú de navegación:
 
@@ -831,15 +543,13 @@ Agregar en el menú de navegación:
 
 ### Resumen del Proceso
 
-1. ✅ Crear Model → `makemigrations` → `migrate`
-2. ✅ Crear Repository
-3. ✅ Crear Service
-4. ✅ Crear Form
-5. ✅ Crear Views
-6. ✅ Crear URLs
-7. ✅ Crear Templates
-8. ✅ Registrar en Admin
-9. ✅ Actualizar Navegación
+1. Modelo → `makemigrations` → `migrate`
+2. Repositorio
+3. Lógica
+4. Negocio
+5. Formulario, vistas y URLs
+6. Plantillas, admin y navegación
+7. Pruebas: `python manage.py test eventos`
 
 ---
 
@@ -1147,7 +857,7 @@ python manage.py collectstatic
 
 **Solución**: Verifica que el template esté en la ruta correcta:
 ```
-eventos/templates/eventos/nombre_template.html
+eventos/presentacion/templates/eventos/nombre_template.html
 ```
 
 ---
@@ -1166,12 +876,12 @@ eventos/templates/eventos/nombre_template.html
 Esta guía te ha mostrado:
 
 1. ✅ Cómo funciona el proyecto y su arquitectura
-2. ✅ Cómo agregar nuevos componentes siguiendo las 3 capas
+2. ✅ Cómo agregar nuevos componentes siguiendo las 4 capas
 3. ✅ Ejemplo completo de agregar "Equipo"
 4. ✅ Cómo desplegar en Docker
 
 Recuerda siempre seguir el orden de las capas:
-1. **Model** → 2. **Repository** → 3. **Service** → 4. **Form** → 5. **View** → 6. **URLs** → 7. **Templates**
+**Acceso a Datos** → **Lógica** → **Negocio** → **Presentación**
 
 ¡Buena suerte con tu desarrollo! 🚀
 
