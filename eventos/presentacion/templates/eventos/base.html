@@ -47,6 +47,15 @@
                             <li><a class="dropdown-item" href="{% url 'eventos:crear_participante' %}">Crear</a></li>
                         </ul>
                     </li>
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="calendarioDropdown" role="button" data-bs-toggle="dropdown">
+                            Calendario
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" href="{% url 'eventos:lista_encuentros' %}">Listar</a></li>
+                            <li><a class="dropdown-item" href="{% url 'eventos:crear_encuentro' %}">Programar</a></li>
+                        </ul>
+                    </li>
                 </ul>
             </div>
         </div>

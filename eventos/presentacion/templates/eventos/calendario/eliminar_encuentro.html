@@ -1,0 +1,28 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Eliminar Encuentro - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 mx-auto">
+        <div class="card">
+            <div class="card-body">
+                <h2 class="card-title">¿Está seguro de eliminar este encuentro?</h2>
+                <p class="card-text">
+                    <strong>Evento:</strong> {{ object.evento.nombre }}<br>
+                    <strong>Fecha:</strong> {{ object.fecha|date:"d/m/Y" }}<br>
+                    <strong>Hora:</strong> {{ object.hora|time:"H:i" }}<br>
+                    <strong>Lugar:</strong> {{ object.lugar }}
+                </p>
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                        <a href="{% url 'eventos:lista_encuentros' %}" class="btn btn-secondary">Cancelar</a>
+                        <button type="submit" class="btn btn-danger">Eliminar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

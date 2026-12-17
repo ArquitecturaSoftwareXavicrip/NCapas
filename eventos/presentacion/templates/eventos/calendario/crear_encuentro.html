@@ -1,0 +1,55 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}{% if object %}Editar{% else %}Programar{% endif %} Encuentro - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 mx-auto">
+        <h1>{% if object %}Editar Encuentro{% else %}Programar Nuevo Encuentro{% endif %}</h1>
+        <form method="post" class="mt-4">
+            {% csrf_token %}
+            <div class="mb-3">
+                <label for="{{ form.evento.id_for_label }}" class="form-label">{{ form.evento.label }}</label>
+                {{ form.evento }}
+                {% if form.evento.errors %}
+                    <div class="text-danger">{{ form.evento.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label for="{{ form.fecha.id_for_label }}" class="form-label">{{ form.fecha.label }}</label>
+                    {{ form.fecha }}
+                    {% if form.fecha.errors %}
+                        <div class="text-danger">{{ form.fecha.errors }}</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label for="{{ form.hora.id_for_label }}" class="form-label">{{ form.hora.label }}</label>
+                    {{ form.hora }}
+                    {% if form.hora.errors %}
+                        <div class="text-danger">{{ form.hora.errors }}</div>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.lugar.id_for_label }}" class="form-label">{{ form.lugar.label }}</label>
+                {{ form.lugar }}
+                {% if form.lugar.errors %}
+                    <div class="text-danger">{{ form.lugar.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.descripcion.id_for_label }}" class="form-label">{{ form.descripcion.label }}</label>
+                {{ form.descripcion }}
+                {% if form.descripcion.errors %}
+                    <div class="text-danger">{{ form.descripcion.errors }}</div>
+                {% endif %}
+            </div>
+            <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                <a href="{% url 'eventos:lista_encuentros' %}" class="btn btn-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-primary">{% if object %}Actualizar{% else %}Programar{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

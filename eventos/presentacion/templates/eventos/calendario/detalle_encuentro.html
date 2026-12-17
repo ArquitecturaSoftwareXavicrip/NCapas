@@ -1,0 +1,39 @@
+{% extends 'eventos/base.html' %}
+
+{% block title %}Detalle de Encuentro - Sistema de Eventos Deportivos{% endblock %}
+
+{% block content %}
+{% if encuentro %}
+<div class="row">
+    <div class="col-md-8">
+        <h1>Encuentro: {{ encuentro.evento.nombre }}</h1>
+        <div class="card mt-4">
+            <div class="card-body">
+                <h5 class="card-title">Información del Encuentro</h5>
+                <p><strong>Evento:</strong> <a href="{% url 'eventos:detalle_evento' encuentro.evento.pk %}">{{ encuentro.evento.nombre }}</a></p>
+                <p><strong>Deporte:</strong> {{ encuentro.evento.deporte.nombre }}</p>
+                <p><strong>Fecha:</strong> {{ encuentro.fecha|date:"d/m/Y" }}</p>
+                <p><strong>Hora:</strong> {{ encuentro.hora|time:"H:i" }}</p>
+                <p><strong>Lugar:</strong> {{ encuentro.lugar }}</p>
+                <p><strong>Descripción:</strong> {{ encuentro.descripcion|default:"Sin descripción" }}</p>
+                <p><strong>Fecha de Creación:</strong> {{ encuentro.fecha_creacion|date:"d/m/Y H:i" }}</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title">Acciones</h5>
+                <a href="{% url 'eventos:editar_encuentro' encuentro.pk %}" class="btn btn-warning w-100 mb-2">Editar</a>
+                <a href="{% url 'eventos:eliminar_encuentro' encuentro.pk %}" class="btn btn-danger w-100 mb-2">Eliminar</a>
+                <a href="{% url 'eventos:lista_encuentros' %}" class="btn btn-secondary w-100">Volver al Calendario</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="alert alert-warning">
+    Encuentro no encontrado.
+</div>
+{% endif %}
+{% endblock %}
